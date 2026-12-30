@@ -1,0 +1,105 @@
+namespace orbe
+
+struct Run { x: i32, y: i32, w: i32, index: u64, text: str }
+struct Layout {
+    width: i32 = 0
+    height: i32 = 0
+    runs: Vec<Run> = []
+    shortened: bool = false
+}
+
+fn typeface(ft: Fonts,level: u8) -> u64 {
+    if level == 1 { ft.heading } else if level == 2 { ft.subhead } else { ft.body_text }
+}
+fn line_height(level: u8,zoom: i32) -> i32 { (if level == 1 { 44 } else { 29 })*zoom/100 }
+fn measure(dc: u64,s: str) -> i32 needs { Win } {
+    let chars = wide(s)
+    let size = Size {}
+    Win.measure(dc,chars,(chars.len()-1).to_i32(),mut size)
+    size.w
+}
+fn title_needed(page: Page) -> bool { page.blocks.len() > 0 && page.blocks[0].level != 1 }
+fn punctuation(s: str) -> bool {
+    s.starts_with(".") || s.starts_with(",") || s.starts_with(")") || s.starts_with(":") || s.starts_with(";") || s.starts_with("]")
+}
+
+// Se mide una vez por ancho de página. Los enlaces tienen áreas activas por línea.
+fn layout(dc: u64,ft: Fonts,width: i32,page: Page) -> Layout needs { Win } {
+    let out = Layout { width: width }
+    let x: i32 = 0
+    let y: i32 = if title_needed(page) { 65*ft.size/100 } else { 0 }
+    let line: i32 = 0
+    let words: u64 = 0
+    for i in 0..page.blocks.len() {
+        let b = page.blocks[i]
+        if i > 0 && !b.inline_text { y += line+12; x = 0; line = 0 }
+        let old = Win.select(dc,typeface(ft,b.level))
+        let dy = line_height(b.level,ft.size)
+        let space = measure(dc," ")
+        let group = ""
+        let start = x
+        for word in b.text.split(" ") {
+            if word.is_empty() { continue }
+            words += 1
+            if words > 45000 || out.runs.len() > 12000 { out.shortened = true; break }
+            let len = measure(dc,word)
+            let gap = if x == 0 || punctuation(word) { 0 } else { space }
+            if x+gap+len > width && x > 0 {
+                if group != "" {
+                    out.runs.push(Run { x:start,y:y,w:x-start,index:i,text:group.clone() })
+                    group = ""
+                }
+                y += line
+                x = 0
+                line = 0
+            }
+            if x > 0 { x += gap }
+            if group.is_empty() { start = x } else if gap > 0 { group.push(" ") }
+            group.push(word)
+            x += len
+            line = std.num.max(line,dy)
+        }
+        if group != "" { out.runs.push(Run { x:start,y:y,w:std.num.min(width,x-start),index:i,text:group.clone() }) }
+        Win.select(dc,old)
+        if out.shortened { break }
+    }
+    out.height = y + line
+    out
+}
+fn document(dc: u64,mut f: Frame,fonts: Fonts,w: i32,h: i32,t: Tab,search: Lookup) needs { Win } {
+    let width = t.layout.width
+    let left = (w-width)/2
+    let header: i32 = HEADER+(if search.open { 54 } else { 0 })
+    let top = header+33-t.scroll
+    if title_needed(t.page) {
+        label(dc,rect(left,top,width,54*fonts.size/100),t.page.title,fonts.heading,SNOW)
+    }
+    for row in t.layout.runs {
+        let y = top+row.y
+        if y > h { break }
+        if y+72 < header { continue }
+        let b = t.page.blocks[row.index]
+        let marked = search.open && search.matches.len()>0 && search.matches[search.index]==row.index
+        let color = if marked { 0x121c31 } else if b.href != "" { ROSE } else if b.level > 0 { SNOW } else { 0xdcdcde }
+        let area = rect(left+row.x,y,row.w+3,line_height(b.level,fonts.size))
+        if marked { box(dc,area,0xffd78a,5) }
+        if b.href != "" && hot(f) && area.b>header { box(dc,rect(area.x,area.b-2,row.w,2),ROSE) }
+        label(dc,area,row.text,typeface(fonts,b.level),color)
+        if b.href != "" && area.b > header {
+            area.y = std.num.max(area.y,header)
+            area.b = std.num.min(area.b,h)
+            hit(mut f,area,.Go(b.href.clone()))
+        }
+    }
+    if t.layout.shortened {
+        label(dc,rect(left,top+t.layout.height+6,width,30),"Fin de la vista previa por límite de tamaño.",fonts.small,MUTED)
+    }
+    f.limit = std.num.max(0,header+33+t.layout.height+51-h)
+    if f.limit > 0 {
+        let size = std.num.max(30,(h-header-5)*(h-header-5)/(h-header-5+f.limit))
+        let offset = ((h-header-5-size).to_i64()*t.scroll.to_i64()/f.limit.to_i64()).to_i32()
+        box(dc,rect(w-10,header+2+offset,6,size),if hot(f) { ROSE } else { 0x777780 },3)
+        hit(mut f,rect(w-17,header+1,17,h-header-2),.Scroll(f.limit))
+        box(dc,rect(0,header,(w.to_i64()*t.scroll.to_i64()/f.limit.to_i64()).to_i32(),3),ROSE)
+    }
+}

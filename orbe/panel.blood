@@ -1,0 +1,194 @@
+namespace orbe
+
+fn panel_name(id: u8) -> str {
+    if id==EXTENSIONS { "Extensiones" } else if id == TRAIL { "Historial" } else if id == SAVED { "Favoritos" } else if id == SAFETY { "Privacidad" } else { "Menú" }
+}
+fn panel_total(s: Session) -> i32 {
+    if s.panel==EXTENSIONS { if s.addons.active { 262+66*s.addons.rows.len().to_i32() } else { 180 } }
+    else if s.panel == TRAIL { s.tabs[s.active].history.len().to_i32()*68 }
+    else if s.panel == SAVED { s.marks.len().to_i32()*68 }
+    else if s.panel == SAFETY { 430 }
+    else { if s.tor { 554 } else { 599 } }
+}
+fn panel_limit(s: Session,h: i32) -> i32 { std.num.max(0,panel_total(s)+172-h) }
+
+fn panel_hit(mut f: Frame,area: Rect,h: i32,move action: Action) {
+    let clip = area
+    clip.y = std.num.max(clip.y,153)
+    clip.b = std.num.min(clip.b,h)
+    if clip.y < clip.b { hit(mut f,clip,action) }
+}
+
+fn favorites_list(dc: u64,mut f: Frame,ft: Fonts,s: Session,left: i32,width: i32,h: i32) needs { Win } {
+    let history = s.panel == TRAIL
+    let tab = s.tabs[s.active]
+    let n = if history { tab.history.len() } else { s.marks.len() }
+    if n == 0 {
+        label(dc,rect(left,225,width,45),"",ft.large_icon,ROSE,true)
+        label(dc,rect(left,276,width,28),"Tu lista está vacía",ft.bold,SNOW,true)
+        label(dc,rect(left,315,width,24),"Abre una página y pulsa la estrella",ft.small,MUTED,true)
+        label(dc,rect(left,339,width,24),"o usa Ctrl + D para guardarla.",ft.small,MUTED,true)
+    }
+    for j in 0..n {
+        let y = 155+j.to_i32()*68-s.offset
+        if y+66 <= 153 || y >= h { continue }
+        let i = n-1-j
+        let url = if history { tab.history[i].clone() } else { s.marks[i].clone() }
+        let selected = history && tab.pos == i
+        let a = rect(left+14,y,width-30,62)
+        let right = if history { 14 } else { 43 }
+        box(dc,a,if selected { 0x3e1721 } else if hot(f) { 0x323238 } else { 0x202026 },12)
+        label(dc,rect(a.x+13,y+5,width-58-right,25),domain(url),ft.medium,if selected { ROSE } else { SNOW })
+        let subtitle = if selected { "Página actual" } else { compact_url(url) }
+        label(dc,rect(a.x+13,y+30,width-58-right,24),subtitle,ft.small,MUTED)
+        if history { panel_hit(mut f,a,h,.Jump(i)) }
+        else {
+            panel_hit(mut f,rect(a.x,y,width-68,62),h,.Go(url.clone()))
+            let close = rect(a.r-38,y+12,36,38)
+            label(dc,close,"",ft.icon,if hot(f) { 0xff9db0 } else { MUTED },true)
+            panel_hit(mut f,close,h,.Remove(i))
+        }
+    }
+}
+
+fn privacy(dc: u64,mut f: Frame,ft: Fonts,s: Session,left: i32,width: i32,y: i32,h: i32) needs { Win } {
+    let x = left+17
+    let span = width-34
+    let t=s.tabs[s.active]
+    let area = rect(x,y,span,88)
+    box(dc,area,if hot(f) { 0x441622 } else { 0x27131b },19,0x652633)
+    let active=t.filtering && s.rules!=0
+    label(dc,rect(x+16,y+9,span-84,35),if t.web_ready { if t.blocked==1 { "1 solicitud" } else { "${t.blocked} solicitudes" } } else { "Escudo de Khaos" },ft.section,SNOW)
+    label(dc,rect(x+16,y+44,span-18,26),if s.rules==0 { "Falta el archivo dominios.txt" } else if t.reader { "Lectura sin scripts" } else if !t.web_ready && active { "Anuncios y rastreadores" } else if active { "Bloqueos de red en esta página" } else { "Filtro en pausa en esta pestaña" },ft.small,MUTED)
+    if !t.reader && s.rules!=0 {
+        box(dc,rect(x+span-63,y+16,46,25),if active { RED } else { 0x55545e },13)
+        box(dc,rect(x+span-(if active { 40 } else { 60 }),y+19,19,19),SNOW,10)
+        panel_hit(mut f,area,h,.Shield)
+    }
+    let labels: [str;4] = ["Cookies","JavaScript","Red","Antirrastreo"]
+    let state: [str;4] = [if t.extended { "Persistentes" } else if !t.reader { "De sesión" } else { "Desactivadas" },if !t.reader { "Activado" } else { "Desactivado" },if s.tor { tor_status(s.circuit) } else { "Directa" },if !t.reader { "Estricto" } else { "Lectura" }]
+    for i in 0..4u64 {
+        let top = y+100+i.to_i32()*42
+        label(dc,rect(x+4,top,110,39),labels[i],ft.small,SNOW)
+        label(dc,rect(x+span-130,top,130,39),state[i],ft.medium,if i==2 && !s.tor { 0xffc89d } else { SNOW },true)
+        box(dc,rect(x,top+40,span,1),0x2c2c35)
+    }
+    label(dc,rect(x,y+279,span,26),if s.tor { "Tu huella aún puede identificarte." } else { "Los sitios pueden ver tu IP." },ft.bold,0xffc89d)
+    label(dc,rect(x,y+306,span,26),if s.tor { "El inicio de sesión puede revelar quién eres." } else { "Para usar otra ruta, abre Ventana Tor." },ft.small,MUTED)
+    let more = rect(x,y+352,span,43)
+    box(dc,more,if hot(f) { 0x4c1e29 } else { 0x292930 },12)
+    label(dc,more,"Cómo funciona la privacidad",ft.medium,SNOW,true)
+    panel_hit(mut f,more,h,.Go(GUIDE))
+}
+
+fn tutorial(dc: u64,mut f: Frame,ft: Fonts,left: i32,width: i32,top_y: i32,h: i32,zoom: i32) needs { Win } {
+    let x = left+17
+    let span = width-34
+    let y=top_y+49
+    label(dc,rect(x,top_y,90,33),"Zoom",ft.bold,SNOW)
+    for i in 0..3i32 {
+        let tile=rect(x+span-144+i*49,top_y,45,32)
+        box(dc,tile,if hot(f) { 0x40404b } else { 0x24242d },8)
+        label(dc,tile,if i==1 { "${zoom}%" } else if i==0 { "−" } else { "+" },if i==1 { ft.small } else { ft.bold },SNOW,true)
+        panel_hit(mut f,tile,h,.Zoom((i-1)*10))
+    }
+    let actions: [str;9] = ["Escribir una dirección","Nueva pestaña","Cambiar de pestaña","Cerrar pestaña","Guardar favorito","Ver historial","Buscar en la página","Ajustar texto","Cerrar este panel"]
+    let keys: [str;9] = ["Ctrl + L","Ctrl + T","Ctrl + Tab","Ctrl + W","Ctrl + D","Ctrl + H","Ctrl + F","Ctrl + / −","Esc"]
+    label(dc,rect(x,y,span,26),"Funciones integradas",ft.bold,ROSE)
+    label(dc,rect(x,y+31,span,23),"Web interactiva con video y scripts.",ft.small,SNOW)
+    label(dc,rect(x,y+55,span,23),"El lector solo funciona en modo normal.",ft.small,SNOW)
+    label(dc,rect(x,y+79,span,23),"Modo Tor incluye la red y sitios .onion.",ft.small,MUTED)
+    for i in 0..9u64 {
+        let top = y+120+i.to_i32()*42
+        label(dc,rect(x,top,span-95,36),actions[i],ft.small,SNOW)
+        let key = rect(x+span-88,top+3,88,30)
+        box(dc,key,0x24242b,8,0x393943)
+        label(dc,key,keys[i],ft.medium,SNOW,true)
+    }
+}
+
+fn sidebar(dc: u64,mut f: Frame,ft: Fonts,s: Session,w: i32,h: i32) needs { Win } {
+    let width = side_width(w,s.panel)
+    let slide=panel_slide(width,s.transition,s.panel_motion,s.closing_panel!=0)
+    let left = w-width+slide
+    let t = s.tabs[s.active]
+    if slide>0 { box(dc,rect(w-width,HEADER,slide,h-HEADER),NIGHT) }
+    box(dc,rect(left,HEADER,width,h-HEADER),PANEL)
+    box(dc,rect(left,HEADER,1,h-HEADER),0x383841)
+    box(dc,rect(left+19,83,25,3),accent(s),2)
+    label(dc,rect(left+18,89,width-74,37),panel_name(s.panel),ft.section,SNOW)
+    symbol(dc,mut f,ft.icon,rect(w-45+slide,87,33,33),"",.Panel(0))
+    let subtitle = if s.panel==EXTENSIONS { "Solo en la ventana principal" } else if s.panel==TRAIL { "Solo en esta pestaña" } else if s.panel==SAVED { "Disponibles hasta cerrar Khaos" } else if s.panel==SAFETY { domain(current(t)) } else { "Navegación y atajos" }
+    label(dc,rect(left+19,119,width-36,27),subtitle,ft.small,MUTED)
+    let save = Win.save(dc)
+    Win.clip(dc,left,153,w,h)
+    if s.panel==SAVED || s.panel==TRAIL { favorites_list(dc,mut f,ft,s,left,width,h) }
+    else if s.panel==SAFETY { privacy(dc,mut f,ft,s,left,width,158-s.offset,h) }
+    else if !s.tor && s.panel==EXTENSIONS { addons_panel(dc,mut f,ft,s,left,width,158-s.offset,h) }
+    else {
+        let top=158-s.offset
+        if !s.tor {
+            let button=rect(left+18,top,width-36,35)
+            box(dc,button,if hot(f) { 0x39232d } else { 0x24242b },9,0x3c3944)
+            label(dc,button,"Extensiones",ft.medium,SNOW,true)
+            panel_hit(mut f,button,h,.Panel(EXTENSIONS))
+        }
+        tutorial(dc,mut f,ft,left,width,top+(if s.tor { 0 } else { 45 }),h,s.zoom)
+    }
+    Win.restore(dc,save)
+    let limit = panel_limit(s,h)
+    if limit > 0 && slide==0 {
+        let track = h-155
+        let thumb = std.num.max(28,track*track/(track+limit))
+        box(dc,rect(w-7,153+(track-thumb)*s.offset/limit,4,thumb),0x687892,2)
+    }
+}
+
+
+priv fn panel_slide(width: i32,progress: i32,enabled: bool,closing: bool) -> i32 {
+    if !enabled { return 0 }
+    width*(if closing { progress } else { 1000-progress })/1000
+}
+
+test "los paneles recorren su ancho en ambos sentidos y respetan movimiento reducido" {
+    assert panel_slide(320,0,true,false)==320
+    assert panel_slide(320,500,true,false)==160
+    assert panel_slide(320,1000,true,false)==0
+    assert panel_slide(320,0,true,true)==0
+    assert panel_slide(320,1000,true,true)==320
+    assert panel_slide(320,0,false,false)==0
+}
+
+fn addons_panel(dc: u64,mut f: Frame,ft: Fonts,s: Session,left: i32,width: i32,y: i32,h: i32) needs { Win } {
+    let x=left+18
+    let span=width-36
+    let a=s.addons
+    label(dc,rect(x,y,span,27),"Perfil con extensiones",ft.bold,SNOW)
+    label(dc,rect(x,y+29,span,22),"Conserva cookies y datos entre sesiones.",ft.small,MUTED)
+    label(dc,rect(x,y+51,span,22),"Se aplica al abrir sitios en pestañas nuevas.",ft.small,MUTED)
+    label(dc,rect(x,y+73,span,22),"Las páginas abiertas mantienen su perfil.",ft.small,MUTED)
+    let activate=rect(x,y+104,span,36)
+    box(dc,activate,if a.active { BAR } else if hot(f) { 0xff2649 } else { RED },10)
+    label(dc,activate,if a.active { "Volver al perfil privado" } else { "Usar perfil con extensiones" },ft.medium,SNOW,true)
+    if !a.busy { panel_hit(mut f,activate,h,.AddonAction(200,0)) }
+    let status=if a.message!="" { a.message } else { "Inactivo. Tor no admite extensiones." }
+    label(dc,rect(x,y+148,span,24),status,ft.small,MUTED,true)
+    if !a.active { return }
+    let add=rect(x,y+183,span,36)
+    box(dc,add,if hot(f) { 0xee3251 } else { RED },10)
+    label(dc,add,"Agregar desde carpeta",ft.medium,SNOW,true)
+    if !a.busy { panel_hit(mut f,add,h,.AddonAction(202,0)) }
+    label(dc,rect(x,y+222,span,23),"Elige la carpeta que contiene manifest.json",ft.small,MUTED,true)
+    for i in 0..a.rows.len() {
+        let row=y+258+i.to_i32()*66
+        if row+62<153 || row>h { continue }
+        label(dc,rect(x,row,span,26),a.rows[i].name,ft.bold,SNOW)
+        let toggle=rect(x,row+28,110,29)
+        let remove=rect(x+span-88,row+28,88,29)
+        box(dc,toggle,if hot(f) { 0x3c3944 } else { BAR },8)
+        label(dc,toggle,if a.rows[i].enabled { "Desactivar" } else { "Activar" },ft.medium,SNOW,true)
+        if !a.busy { panel_hit(mut f,toggle,h,.AddonAction(203,i)) }
+        label(dc,remove,"Quitar",ft.medium,if hot(f) { SNOW } else { ROSE },true)
+        if !a.busy { panel_hit(mut f,remove,h,.AddonAction(204,i)) }
+    }
+}

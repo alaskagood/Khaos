@@ -1,0 +1,132 @@
+namespace orbe
+
+// Evita coincidencias dentro de parámetros de búsqueda y enlaces a artículos.
+fn ad_path(path: str) -> bool {
+    if path.contains("/pagead/") || path.contains("/adserver/") || path.contains("/adservice/") || path.contains("/api/stats/ads") || path.contains("/gampad/ads") { return true }
+    if path.contains("/ads/") || path.contains("/adverts/") || path.contains("/advertising/serve/") || path.contains("/ad-delivery/") || path.contains("/prebid/") { return true }
+    path.ends_with("/adsbygoogle.js") || path.ends_with("/gpt.js") || path.ends_with("/prebid.js") || path.ends_with("/adserver.js") || path.ends_with("/doubleclick.js")
+}
+
+// Una hoja por documento. CSS también cubre los resultados de carga dinámica.
+fn cosmetics(ctx: u64) needs { Com,std.Unsafe } {
+    if peek(ctx,PROTECTED)==0 { return }
+    let web=peek(ctx,CORE)
+    let css="ins.adsbygoogle,iframe[src*='doubleclick.net/'],[id^='div-gpt-ad'],[id^='google_ads_iframe'],[data-ad-slot],[data-ad-client],[data-ad-unit],[data-advertisement],.ad-slot,.ad-container,.ad-banner,.ad-wrapper,.ad-unit,.advertisement,.adsbygoogle,.taboola-widget,.OUTBRAIN,#taboola-below-article-thumbnails,[aria-label='Advertisement'],[aria-label='Publicidad']"
+    css.push(",ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,ytd-promoted-sparkles-web-renderer,ytd-display-ad-renderer,ytd-promoted-video-renderer,ytd-banner-promo-renderer,ytd-rich-item-renderer:has(ytd-ad-slot-renderer),ytd-rich-section-renderer:has(ytd-banner-promo-renderer),ytm-promoted-sparkles-web-renderer,ytm-ad-slot-renderer,ytd-companion-slot-renderer,ytd-search-pyv-renderer,#player-ads,#masthead-ad,.ytp-ad-overlay-container,.ytp-ad-image-overlay")
+    let code="(()=>{if(!document.documentElement||document.getElementById('orbe-clean-view'))return;const s=document.createElement('style');s.id='orbe-clean-view';s.textContent=`$css {display:none!important}`;(document.head||document.documentElement).append(s)})()"
+    let _=Com.script(method(web,29),web,wide(code),0)
+}
+
+test "las reglas de ruta distinguen recursos y contenido" {
+    assert ad_path("/pagead/js/adsbygoogle.js")
+    assert ad_path("/assets/ads/banner.jpg")
+    assert !ad_path("/watch")
+    assert !ad_path("/downloads/video.webm")
+    assert !ad_path("/assets/uploads/adsense-tutorial.jpg")
+}
+
+// Ejecutar en la creación de cada documento antes de que el reproductor consuma
+// sus datos. La comprobación de host también se aplica dentro de cada iframe.
+fn player_script() -> str {
+    let code=""
+    code.push("(()=>{")
+    code.push("  const host=location.hostname.toLowerCase();")
+    code.push("  if(!['youtube.com','www.youtube.com','m.youtube.com','music.youtube.com','youtube-nocookie.com','www.youtube-nocookie.com'].includes(host))return;")
+    code.push("  const strip=p=>{")
+    code.push("    if(!p||typeof p!=='object'||(!p.playabilityStatus&&!p.videoDetails&&!p.streamingData))return p;")
+    code.push("    for(const k of ['adPlacements','playerAds','adSlots','adBreakHeartbeatParams','adBreakParams']){")
+    code.push("      if(Object.hasOwn(p,k))Reflect.deleteProperty(p,k);")
+    code.push("    }")
+    code.push("    return p;")
+    code.push("  };")
+    code.push("  const clean=x=>{")
+    code.push("    if(!x||typeof x!=='object')return x;")
+    code.push("    const item=y=>{")
+    code.push("      if(!y||typeof y!=='object')return;")
+    code.push("      strip(y);")
+    code.push("      strip(y.playerResponse);")
+    code.push("      strip(y.response?.playerResponse);")
+    code.push("      strip(y.player?.playerResponse);")
+    code.push("    };")
+    code.push("    if(Array.isArray(x)){for(let i=0;i<Math.min(16,x.length);i++)item(x[i]);}else item(x);")
+    code.push("    return x;")
+    code.push("  };")
+    code.push("  const initial='ytInitialPlayerResponse';")
+    code.push("  let value=strip(window[initial]);")
+    code.push("  if(Object.getOwnPropertyDescriptor(window,initial)?.configurable!==false){")
+    code.push("    Object.defineProperty(window,initial,{configurable:true,enumerable:true,get(){return value;},set(v){value=strip(v);}});")
+    code.push("  }")
+    code.push("  const parse=JSON.parse;")
+    code.push("  JSON.parse=function(text,reviver){")
+    code.push("    const result=Reflect.apply(parse,this,arguments);")
+    code.push("    return typeof text==='string'&&(text.includes('adPlacements')||text.includes('playerAds')||text.includes('adSlots')||text.includes('adBreak'))?clean(result):result;")
+    code.push("  };")
+    code.push("  const read=Response.prototype.json;")
+    code.push("  Response.prototype.json=function(){")
+    code.push("    const result=Reflect.apply(read,this,arguments);")
+    code.push("    return this.url.includes('/youtubei/v1/')||this.url.includes('/watch?')?result.then(clean):result;")
+    code.push("  };")
+    code.push("  const selector='button.ytp-skip-ad-button,button.ytp-ad-skip-button,button.ytp-ad-skip-button-modern,.ytp-ad-skip-button-slot button,.ytp-skip-ad-button__button';")
+    code.push("  let root=null,last=null,at=0,queued=false;")
+    code.push("  const inspect=()=>{")
+    code.push("    queued=false;")
+    code.push("    if(!root||!root.isConnected||!root.matches('.ad-showing,.ad-interrupting'))return;")
+    code.push("    for(const b of root.querySelectorAll(selector)){")
+    code.push("      if(!(b instanceof HTMLButtonElement)||b.disabled||b.getAttribute('aria-disabled')==='true'||!b.getClientRects().length||getComputedStyle(b).visibility!=='visible')continue;")
+    code.push("      if(last===b&&performance.now()-at<800)return;")
+    code.push("      last=b;at=performance.now();b.click();return;")
+    code.push("    }")
+    code.push("  };")
+    code.push("  const schedule=()=>{if(!queued){queued=true;queueMicrotask(inspect);}};")
+    code.push("  const observer=new MutationObserver(schedule);")
+    code.push("  const attach=()=>{")
+    code.push("    const p=document.getElementById('movie_player')||document.querySelector('.html5-video-player');")
+    code.push("    if(p===root)return;")
+    code.push("    observer.disconnect();root=p;")
+    code.push("    if(root){observer.observe(root,{attributes:true,attributeFilter:['class','hidden','disabled','aria-disabled'],childList:true,subtree:true});schedule();}")
+    code.push("  };")
+    code.push("  document.addEventListener('DOMContentLoaded',attach,{once:true});")
+    code.push("  document.addEventListener('yt-navigate-finish',attach);")
+    code.push("  document.addEventListener('play',attach,true);")
+    code.push("  setInterval(()=>{if(!root?.isConnected)attach();else if(root.matches('.ad-showing,.ad-interrupting'))inspect();},650);")
+    code.push("})();")
+    code
+}
+const SCRIPT_READY: u64 = 27
+priv fn startup_script(tor: bool,filter: bool) -> str {
+    let code=""
+    // Reducir la superficie de WebRTC independientemente del escudo de anuncios.
+    if tor {
+        code.push("(()=>{for(const key of ['RTCPeerConnection','webkitRTCPeerConnection','RTCIceCandidate']){try{Object.defineProperty(window,key,{value:undefined,writable:false,configurable:false})}catch{}}})();")
+    }
+    if filter { code.push(player_script()) }
+    code
+}
+fn install_player(ctx: u64,filter: bool) -> bool needs { Com,std.Unsafe } {
+    let web=peek(ctx,CORE)
+    let cb=handler(ctx,SCRIPT_READY,[0x47b59b11b99369f3u64,0x17eafc95788e6fbcu64])
+    if cb==0 { return false }
+    defer release(cb)
+    Com.script(method(web,27),web,wide(startup_script(peek(ctx,TOR)!=0,filter)),cb)>=0
+}
+
+fn player_ad_request(host: str,path: str) -> bool {
+    if host!="youtube.com" && !host.ends_with(".youtube.com") && host!="youtubei.googleapis.com" { return false }
+    path=="/youtubei/v1/player/ad_break" || path=="/youtubei/v1/get_midroll_info" || path=="/get_midroll_info" || path=="/youtubei/v1/ads/metadata"
+}
+test "el filtro conserva el video, las listas y dominios ajenos" {
+    assert player_ad_request("www.youtube.com","/youtubei/v1/player/ad_break")
+    assert player_ad_request("m.youtube.com","/get_midroll_info")
+    assert !player_ad_request("notyoutube.com","/get_midroll_info")
+    assert !player_ad_request("www.youtube.com","/youtubei/v1/player")
+    assert !player_ad_request("www.youtube.com","/youtubei/v1/next")
+    assert !player_ad_request("r.googlevideo.com","/videoplayback")
+}
+
+test "la protección de la ventana Tor se mantiene al pausar los anuncios" {
+    let paused=startup_script(true,false)
+    assert paused.contains("RTCPeerConnection") && !paused.contains("ytInitialPlayerResponse")
+    assert startup_script(false,false)==""
+    let direct=startup_script(false,true)
+    assert direct.contains("ytInitialPlayerResponse") && !direct.contains("RTCPeerConnection")
+}

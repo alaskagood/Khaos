@@ -1,0 +1,233 @@
+namespace orbe
+
+struct Tab {
+    content: bool = false
+    shelf: u8 = 0
+    extended: bool = false
+    engine: u64 = 0
+    reader: bool = false
+    web_ready: bool = false
+    blocked: u64 = 0
+    filtering: bool = true
+    prev_url: str = ""
+    busy: bool = false
+    waiting: bool = false
+    video: bool = false
+    draft: str = ""
+    request: u64 = 0
+    history: Vec<str> = ["orbe:inicio"]
+    pos: u64 = 0
+    page: Page = Page { title: "Nueva pestaña" }
+    scroll: i32 = 0
+    layout: Layout = Layout {}
+}
+const SAVED: u8 = 1
+const TRAIL: u8 = 2
+const SAFETY: u8 = 3
+const TIPS: u8 = 4
+struct Session {
+    fx: Effects = Effects {}
+    shelf_origin: u8 = 0
+    shelf_motion: bool = false
+    previous_shelf: u8 = 0
+    was_covered: bool = false
+    reveal: bool = false
+    addons: Addons = Addons {}
+    screen: VideoScreen = VideoScreen {}
+    maximized: bool = false
+    editing: bool = false
+    center_mode: bool = false
+    typed: str = ""
+    minute: str = ""
+    moment: u64 = 0
+    transition_start: u64 = 0
+    transition: i32 = 1000
+    tab_origin: i32 = 0
+    closing_panel: u8 = 0
+    was_home: bool = false
+    previous_active: u64 = 0
+    previous_count: u64 = 0
+    previous_panel: u8 = 0
+    entering: bool = false
+    tab_motion: bool = false
+    panel_motion: bool = false
+    motion: bool = true
+    ticking: bool = false
+    tor: bool = false
+    circuit: Circuit = Circuit {}
+    dpi: i32 = 0
+    input_font: u64 = 0
+    pw: i32 = 0
+    ph: i32 = 0
+    background: u64 = 0
+    background_w: i32 = 0
+    background_h: i32 = 0
+    bitmap: u64 = 0
+    rules: u64 = 0
+    search: Lookup = Lookup {}
+    panel: u8 = 0
+    offset: i32 = 0
+    zoom: i32 = 100
+    simple: bool = false
+    message: str = ""
+    hot: i32 = -1
+    tabs: Vec<Tab> = []
+    serial: u64 = 0
+    active: u64 = 0
+    marks: Vec<str> = []
+}
+fn current(t: Tab) -> str { t.history[t.pos].clone() }
+fn visit(mut t: Tab, url: str) {
+    if t.history[t.pos] != url {
+        t.history.truncate(t.pos + 1)
+        t.history.push(url.clone())
+        if t.history.len() > 100 { let _ = t.history.try_remove(0) }
+        t.pos = t.history.len() - 1
+    }
+    t.scroll = 0
+}
+fn add_tab(mut s: Session) {
+    if s.tabs.len() < 8 { s.tabs.push(Tab {}); s.active = s.tabs.len() - 1 }
+}
+fn close_tab(mut s: Session, i: u64) {
+    if i >= s.tabs.len() { return }
+    let _ = s.tabs.try_remove(i)
+    if s.tabs.len() == 0 { add_tab(mut s) }
+    else if s.active >= s.tabs.len() || i < s.active { s.active -= 1 }
+}
+fn favorite(mut s: Session) {
+    let url = current(s.tabs[s.active])
+    if !url.starts_with("https://") { return }
+    for i in 0..s.marks.len() {
+        if s.marks[i] == url { let _ = s.marks.try_remove(i); return }
+    }
+    s.marks.push(url.clone())
+}
+
+fn load_page(url: str, marks: Vec<str>) -> Page {
+    if url == HOME { return Page { title: "Nueva pestaña" } }
+    if url == GUIDE {
+        let page = notice("Tu privacidad en Khaos","En modo normal los sitios pueden ver tu IP. En modo Tor, Khaos enruta la navegación por su cliente Tor integrado. La huella del dispositivo y tus inicios de sesión pueden identificarte.")
+        page.blocks.push(Block { text: "Qué se conecta",level: 2 })
+        page.blocks.push(Block { text: "La vista web usa WebView2 en modo InPrivate con prevención estricta. Ejecuta JavaScript y carga multimedia. La vista de lectura omite scripts y recursos externos. Las búsquedas se envían a DuckDuckGo." })
+        page.blocks.push(Block { text: "Qué se guarda",level: 2 })
+        page.blocks.push(Block { text: "Pestañas, favoritos e historial viven en memoria durante esta sesión. La web usa cookies de sesión. Windows, descargas y servicios externos pueden conservar datos. Tor usa otro perfil y conserva datos técnicos de red. Su protección difiere de Tor Browser." })
+        page.blocks.push(Block { text: "Atajos de teclado",level: 2 })
+        page.blocks.push(Block { text: "Ctrl + L    Dirección      ·      Ctrl + T    Nueva pestaña      ·      Ctrl + W    Cerrar pestaña" })
+        page.blocks.push(Block { text: "Alt + ← / →    Historial      ·      Ctrl + D    Favorito      ·      F5    Recargar" })
+        return page
+    }
+    if url == BOOKS {
+        let page = notice("Favoritos de sesión","Usa la estrella o Ctrl + D para guardar una dirección hasta que cierres Khaos.")
+        for mark in marks { page.blocks.push(Block { text: mark.clone(), href: mark.clone() }) }
+        return page
+    }
+    notice("Destino bloqueado","Usa un dominio con HTTPS. Los destinos .onion requieren el modo Tor.")
+}
+
+test "cada pestaña mantiene su historial y descarta el futuro al navegar" {
+    let s = Session {}
+    add_tab(mut s)
+    visit(mut s.tabs[0],"https://example.org/")
+    favorite(mut s)
+    assert s.marks.len() == 1
+    add_tab(mut s)
+    assert current(s.tabs[1]) == HOME
+    close_tab(mut s,1)
+    assert s.active == 0
+    s.tabs[0].pos = 0
+    visit(mut s.tabs[0],GUIDE)
+    assert s.tabs[0].history.len() == 2
+    close_tab(mut s,0)
+    assert s.tabs.len() == 1
+    assert current(s.tabs[0]) == HOME
+}
+
+
+fn finish(mut s: Session,move reply: Reply) {
+    for i in 0..s.tabs.len() {
+        if s.tabs[i].request == reply.id && reply.id != 0 {
+            s.tabs[i].page = reply.page
+            s.tabs[i].layout = Layout {}
+            s.tabs[i].request = 0
+            return
+        }
+    }
+}
+
+test "una respuesta atrasada no cambia el contenido de otra pestaña" {
+    let s = Session {}
+    add_tab(mut s)
+    s.tabs[0].request = 2
+    finish(mut s,Reply { id:1,page:Page { title:"viejo" } })
+    assert s.tabs[0].request == 2
+    finish(mut s,Reply { id:2,page:Page { title:"nuevo" } })
+    assert s.tabs[0].page.title == "nuevo"
+    assert s.tabs[0].request == 0
+}
+
+
+fn side_width(w: i32,panel: u8) -> i32 {
+    if panel == 0 { 0 } else if w < 795 { w } else { std.num.clamp(w/3,310,344) }
+}
+fn open_panel(mut s: Session,id: u8) {
+    s.panel = if s.panel == id { 0 } else { id }
+    s.offset = 0
+}
+fn zoom_level(current_zoom: i32,delta: i32) -> i32 {
+    if delta == 0 { 100 } else { std.num.clamp(current_zoom+delta,80,160) }
+}
+fn set_zoom(mut s: Session,delta: i32) {
+    let next = zoom_level(s.zoom,delta)
+    if next == s.zoom { return }
+    for i in 0..s.tabs.len() {
+        s.tabs[i].scroll = ((s.tabs[i].scroll.to_i64()*next.to_i64())/s.zoom.to_i64()).to_i32()
+        s.tabs[i].layout = Layout {}
+    }
+    s.zoom = next
+}
+fn domain(url: str) -> str {
+    if url == HOME { return "Inicio" }
+    if url == BOOKS { return "Favoritos" }
+    if url == GUIDE { return "Privacidad" }
+    if !url.starts_with("https://") { return "Destino bloqueado" }
+    let parsed = std.url.parse(url) catch { std.Malformed { .. } => { return "Dirección inválida" } }
+    parsed.host.clone()
+}
+fn remove_mark(mut s: Session,index: u64) {
+    if index < s.marks.len() {
+        let _ = s.marks.try_remove(index)
+        s.message = "Se quitó de favoritos"
+    }
+}
+
+test "el panel se adapta y se cierra al repetir la acción" {
+    let s = Session {}
+    open_panel(mut s,TRAIL)
+    assert side_width(1150,s.panel) == 344
+    assert side_width(480,s.panel) == 480
+    s.offset = 500
+    open_panel(mut s,TRAIL)
+    assert s.offset == 0 && side_width(480,s.panel) == 0
+}
+
+test "el zoom respeta límites y conserva la sesión" {
+    let s = Session {}
+    add_tab(mut s)
+    s.tabs[0].scroll = 200
+    set_zoom(mut s,10)
+    assert s.tabs[0].scroll == 220
+    set_zoom(mut s,0)
+    assert s.zoom == 100
+    assert zoom_level(80,-10) == 80 && zoom_level(160,10) == 160
+}
+test "quitar favoritos no cambia el historial" {
+    let s = Session {}
+    add_tab(mut s)
+    visit(mut s.tabs[0],"https://example.org/")
+    favorite(mut s)
+    remove_mark(mut s,0)
+    assert s.marks.is_empty()
+    assert domain(current(s.tabs[0])) == "example.org"
+    assert s.tabs[0].pos == 1
+}

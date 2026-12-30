@@ -1,0 +1,52 @@
+namespace orbe
+
+struct Lookup {
+    open: bool = false
+    query: str = ""
+    matches: Vec<u64> = []
+    index: u64 = 0
+}
+
+fn look(mut state: Lookup,page: Page,raw: str,back: bool) {
+    let q = std.text.lower(raw.trim())
+    if state.query!=q {
+        state.query = q.clone()
+        state.matches.clear()
+        state.index = 0
+        if q.is_empty() { return }
+        for i in 0..page.blocks.len() {
+            if std.text.lower(page.blocks[i].text).contains(q) { state.matches.push(i) }
+        }
+        if back && state.matches.len()>0 { state.index = state.matches.len()-1 }
+    } else if state.matches.len()>0 {
+        let n = state.matches.len()
+        state.index = if back { (state.index+n-1)%n } else { (state.index+1)%n }
+    }
+}
+fn find_bar(dc: u64,mut f: Frame,ft: Fonts,s: Lookup,w: i32) needs { Win } {
+    box(dc,rect(0,HEADER,w,54),0x22222a)
+    let x: i32 = if w>630 { 190 } else { 12 }
+    if x>12 { label(dc,rect(18,HEADER,170,54),"Buscar en la página",ft.medium,SNOW) }
+    let span = std.num.min(450,w-x-237)
+    box(dc,rect(x,HEADER+9,span,36),0xffffff,12)
+    f.field = rect(x+10,HEADER+18,span-20,26)
+    let end = x+span
+    let count = if s.query=="" { "Pulsa Enter" } else if s.matches.is_empty() { "Sin resultados" } else { "${s.index+1} de ${s.matches.len()}" }
+    label(dc,rect(end,HEADER,116,54),count,ft.small,ROSE,true)
+    symbol(dc,mut f,ft.icon,rect(end+116,HEADER+6,36,42),"",.Match(true))
+    symbol(dc,mut f,ft.icon,rect(end+152,HEADER+6,36,42),"",.Match(false))
+    symbol(dc,mut f,ft.icon,rect(end+188,HEADER+6,36,42),"",.Find)
+}
+
+test "búsqueda local por bloque con acentos, vuelta y consulta vacía" {
+    let s = Lookup {}
+    let p = parse_html("https://example.org/","<p>Árbol azul</p><p>otro</p><p>ÁRBOL verde</p>")
+    look(mut s,p,"árbol",false)
+    assert s.matches.len()==2 && s.matches[s.index]==0
+    look(mut s,p,"Árbol",true)
+    assert s.matches[s.index]==2
+    look(mut s,p,"ÁRBOL",false)
+    assert s.index==0
+    look(mut s,p," ",false)
+    assert s.matches.is_empty()
+}

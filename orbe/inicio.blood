@@ -1,0 +1,334 @@
+namespace orbe
+
+// Solo se descodifica el fondo del modo activo al crear la superficie.
+fn wallpaper(dc: u64,w: i32,h: i32,tor: bool) needs { Win,Com,std.Unsafe } {
+    let module=Win.module(0)
+    let res=Com.index_resource(module,if tor { 4 } else { 2 },10)
+    if res==0 { return }
+    let stream=Com.stream(Com.lock_resource(Com.load_resource(module,res)),Com.resource_size(module,res))
+    if stream==0 { return }
+    defer release(stream)
+    let image:u64=0
+    if Com.decode(stream,mut image)!=0 || image==0 { return }
+    defer Com.dispose(image)
+    let g:u64=0
+    if Win.graphics(dc,mut g)!=0 { return }
+    defer Win.free_graphics(g)
+    let sw=if tor { 2560 } else { std.num.min(2560,1440*w/h) }
+    let sh=if tor { 1440 } else { std.num.min(1440,2560*h/w) }
+    Win.filter_mode(g,6)
+    let _=Win.crop_image(g,image,0,0,w,h,(2560-sw)/2,(1440-sh)/2,sw,sh,2,0,0,0)
+}
+
+
+fn emblem(dc: u64,image: u64,x: i32,y: i32,size: i32) needs { Win } {
+    site_icon(dc,image,x,y,size)
+}
+// Se usa la misma proyección elíptica que en la imagen de base.
+fn orbit_point(w: i32,h: i32,r: f64,angle: f64) -> Size {
+    let u=r*std.f64.cos(angle)/1.66
+    let v=0.48-0.31*u+r*std.f64.sin(angle)/1.58
+    Size { w:((u+0.5)*w.to_f64()).to_i32(),h:HEADER+(v*h.to_f64()).to_i32() }
+}
+fn lights(dc: u64,w: i32,height: i32,time: u64) needs { Win } {
+    let phase=(time%72000).to_f64()/72000.0*6.283185307
+    let shades: [u32;6]=[0x583c91,0x7552bd,0x915ede,0xbb91f7,0xd9baff,0xfff5ff]
+    for i in 0..10i32 {
+        let angle=i.to_f64()*2.4+phase*(if i%2==0 { 2.0 } else { -3.0 })
+        let r=0.685+0.078*(i%3).to_f64()
+        for j in 0..6i32 {
+            let a=angle+(j-5).to_f64()*(if i%2==0 { 0.005 } else { -0.005 })
+            let p=orbit_point(w,height,r,a)
+            if p.w<3 || p.w>w-4 || p.h<HEADER+4 || p.h>=height+HEADER-4 { continue }
+            let size=if j==5 { 4 } else { 2 }
+            box(dc,rect(p.w-size/2,p.h-size/2,size,size),shades[j.to_u64()],2)
+        }
+    }
+    for i in 0..62i32 {
+        let u=((i*793)%997).to_f64()/997.0
+        let period=12000+(i%2)*6000
+        let t=((time+(i*967).to_u64())%period.to_u64()).to_f64()/period.to_f64()
+        let v=0.96-0.84*t
+        if u>0.21 && u<0.79 && v<0.74 { continue }
+        let x=(u*w.to_f64()+4.0*std.f64.sin(phase*4.0+i.to_f64())).to_i32()
+        if x<1 || x>w-3 { continue }
+        let y=(v*height.to_f64()).to_i32()+HEADER
+        let k=(std.f64.sin(t*3.14159265)*4.9).to_u64()
+        box(dc,rect(x,y,2,2),shades[k],1)
+    }
+}
+fn landing(dc: u64,mut f: Frame,ft: Fonts,w: i32,h: i32,s: Session) needs { Win,std.Unsafe } {
+    let height=h-HEADER
+    if s.background!=0 {
+        let buffer=Win.canvas(dc)
+        let old=Win.select(buffer,s.background)
+        let prev=Win.save(dc)
+        Win.map_mode(dc,1)
+        if !s.tor && s.motion {
+            wave_frame(dc,buffer,s,f.damage)
+        } else if f.damage.r==0 {
+            Win.copy(dc,0,px(HEADER,s.dpi),s.background_w,s.background_h,buffer,0,0,0x00cc0020)
+        } else {
+            let zone=f.damage
+            let x=px(zone.x,s.dpi)
+            let y=px(zone.y,s.dpi)
+            Win.copy(dc,x,y,px(zone.r,s.dpi)-x,px(zone.b,s.dpi)-y,buffer,x,y-px(HEADER,s.dpi),0x00cc0020)
+        }
+        Win.restore(dc,prev)
+        Win.select(buffer,old)
+        Win.free_dc(buffer)
+        if s.tor { lights(dc,w,height,s.moment) }
+        else { embers(dc,w,height,s.moment) }
+    }
+    let mid=w/2
+    let short=height<460
+    let travel=if s.tab_motion && !short { 1000-s.transition } else { 0 }
+    let lift=if height>=540 { 62*travel/1000 } else { 26*travel/1000 }
+    let cy=HEADER+height*(if short { 39 } else { 40 })/100+lift
+    let span=std.num.min(w-46,624)
+    let left=mid-span/2
+    if !short {
+        let dy=if s.tor { 23 } else { 0 }
+        let inset=22*travel/1000
+        let title_width=measured(dc,"Khaos",ft.logo)
+        let mark_x=mid-(title_width+90)/2-48*travel/1000
+        if f.damage.r==0 || f.damage.y<cy-20 { emblem(dc,ft.mark,mark_x+inset,cy-103-dy+inset,76-2*inset) }
+        label(dc,rect(mark_x+86+96*travel/1000,cy-105-dy,title_width+8,78),"Khaos",ft.logo,SNOW,true)
+        if s.tor {
+            let title_center=mark_x+90+title_width/2
+            site_icon(dc,ft.brands.bitmap[8],title_center-24,cy-48,48,28)
+        }
+    } else {
+        label(dc,rect(mid-88,cy-84,176,58),"Khaos",ft.section,SNOW,true)
+        if s.tor { site_icon(dc,ft.brands.bitmap[8],mid-16,cy-36,32,19) }
+    }
+    let selected=s.editing && s.center_mode
+    let on_bar=f.hot_id==f.hits.len().to_i32()+1 || hot(f)
+    let lightness=if selected { 1000 } else if on_bar { 220+480*s.fx.hover/1000 } else { 240 }
+    let outline=mix_ink(0x474452,accent(s),lightness)
+    let tint=if s.tor { 0x9852f0 } else { 0xeb294d }
+    for j in 0..3i32 {
+        let pad=8-3*j
+        box(dc,rect(left-pad,cy-pad,span+2*pad,52+2*pad),((7+j*9+lightness/55).to_u32()<<24)|tint,18+pad)
+    }
+    box(dc,rect(left,cy,span,52),BAR,18,outline)
+    if f.damage.r==0 || f.damage.y<cy+52 { site_icon(dc,ft.brands.bitmap[6],left+16,cy+14,24) }
+    box(dc,rect(left+52,cy+16,1,20),0x4b4a54)
+    f.center=rect(left+66,cy+17,span-124,20)
+    if !selected {
+        let text=if s.center_mode && s.typed!="" { s.typed.clone() } else if s.tor { "Buscar o abrir un sitio .onion" } else { "Buscar en DuckDuckGo o escribir una dirección" }
+        label(dc,rect(left+63,cy,span-126,52),text,ft.body,0xd0cfd8,true)
+    }
+    let a=rect(left+span-45,cy+8,36,36)
+    box(dc,a,if s.tor { if hot(f) { 0x975af9 } else { 0x7943d1 } } else if hot(f) { 0xff385a } else { RED },12)
+    let arrow=a
+    if hot(f) { arrow.x+=6*s.fx.hover/1000 }
+    label(dc,arrow,"",ft.icon,SNOW,true)
+    hit(mut f,a,.Submit)
+    hit(mut f,rect(left,cy,span-46,52),.Center)
+
+    let extended=height>=485 && w>=480
+    let cell=if extended { (span-20)/6 } else { std.num.min(94,(w-16)/6) }
+    let y=cy+(if short { 68 } else if extended { 132 } else { 84 })
+    let shelf=if extended { s.tabs[s.active].shelf } else { 0 }
+    if extended {
+        let top=cy+73
+        box(dc,rect(left,top+5,span,166),0x48040009,22)
+        box(dc,rect(left,top,span,166),0xd90f0e17,22)
+        box(dc,rect(left+22,top,span-44,1),if s.tor { 0x54426e } else { 0x563440 })
+        let headings:[str;3]=["Accesos","Favoritos","Pestañas"]
+        let glyphs:[str;3]=["","",""]
+        box(dc,rect(left+18,top+41,span-36,1),0x34343c)
+        let p=if s.shelf_motion { s.transition } else { 1000 }
+        let idx=s.shelf_origin.to_i32()*1000+(shelf.to_i32()-s.shelf_origin.to_i32())*p
+        let active_x=mid+(idx-1000)*112/1000
+        box(dc,rect(active_x-51,top+7,102,28),if s.tor { 0x442f60 } else { 0x41212d },10)
+        box(dc,rect(active_x-23,top+40,46,2),accent(s),1)
+        for i in 0..3u64 {
+            let x=mid+(i.to_i32()-1)*112
+            let width=measured(dc,headings[i],ft.medium)
+            let group=x-(width+25)/2
+            let chosen=i==shelf.to_u64()
+            let color=if chosen || hot(f) { SNOW } else { MUTED }
+            label(dc,rect(group,top+2,20,37),glyphs[i],ft.icon,if chosen { accent(s) } else { color },true)
+            label(dc,rect(group+21,top+2,width+8,37),headings[i],ft.medium,color,true)
+            hit(mut f,rect(x-52,top+3,104,36),.Shelf(i.to_u8()))
+        }
+        symbol(dc,mut f,ft.icon,rect(left+span-51,top+4,35,33),"",.Style,MUTED)
+    }
+    if shelf==0 {
+        for i in 0..6u64 {
+            let id=if s.tor && i==1 { 7u64 } else { i }
+            let x=mid+(i.to_i32()-3)*cell+cell/2
+            let over=hot(f)
+            let delay=stagger(if s.shelf_motion { 1000-s.transition } else { travel },i.to_i32())
+            let hover=if over { s.fx.hover } else { 0 }
+            let dy=y+delay*(if extended { 23 } else { 8 })/1000-5*hover/1000
+            let side=(if cell<72 || short { 42 } else { 54 })+4*hover/1000-12*delay/1000
+            let tile=rect(x-side/2,dy,side,side)
+            let size=if id==2 || id==3 { side*3/4 } else if id==0 || id==5 { side*5/6 } else { side*2/3 }
+            if f.damage.r==0 || (tile.x<f.damage.r && tile.r>f.damage.x && tile.y<f.damage.b && tile.b>f.damage.y) {
+                site_icon(dc,ft.brands.bitmap[id],x-size/2,dy+(side-size)/2,size)
+            }
+            let name=SITE_NAMES[id]
+            if cell>=72 { label(dc,rect(x-cell/2,dy+side+6,cell,21),name,ft.medium,if over { SNOW } else { 0xdcdce6 },true) }
+            hit(mut f,rect(x-cell/2+2,y-4,cell-4,side+(if cell>=72 { 32 } else { 8 })),.Go(SITE_URLS[id].clone()))
+        }
+    } else {
+        shelf_links(dc,mut f,ft,s,left,y+(if s.shelf_motion { 13*(1000-s.transition)/1000 } else { 0 }),span,shelf)
+    }
+    if !extended && height>440 && w>460 {
+        let style=rect(w-51,h-51,34,34)
+        box(dc,style,if hot(f) { 0x372435 } else { PANEL },12,0x4d434f)
+        label(dc,style,"",ft.icon,SNOW,true)
+        hit(mut f,style,.Style)
+    }
+    if height>=520 && w>=670 {
+        let now=local_clock()
+        let dial=w-89
+        let orbit=(s.moment%12000).to_i32()*360/12000
+        ring(dc,dial-69,HEADER+46,16,0x3f3646,0,360,2)
+        ring(dc,dial-69,HEADER+46,16,accent(s),orbit-90,85,2)
+        label(dc,rect(dial-83,HEADER+33,28,26),"",ft.icon,SNOW,true)
+        label(dc,rect(w-150,HEADER+21,128,34),now,ft.clock,0xecebf4,true)
+        label(dc,rect(w-150,HEADER+54,128,20),calendar(),ft.small,MUTED,true)
+        let on=s.rules!=0 && s.tabs[s.active].filtering
+        let badge=rect(21,HEADER+22,211,54)
+        let shield=if on { accent(s) } else { MUTED }
+        let total:u64=0
+        for t in s.tabs { total+=t.blocked }
+        let shade=if s.tor { 0x231b32 } else { 0x2a171f }
+        box(dc,rect(25,badge.y+5,42,42),shade,15,mix_ink(shade,shield,340))
+        label(dc,rect(25,badge.y,42,52),"",ft.large_icon,shield,true)
+        label(dc,rect(81,badge.y+3,150,24),if on { "Escudo activo" } else { "Escudo en pausa" },ft.bold,if hot(f) { shield } else { SNOW })
+        label(dc,rect(81,badge.y+26,150,22),if total==1 { "1 solicitud bloqueada" } else { "${total} solicitudes bloqueadas" },ft.small,MUTED)
+        hit(mut f,badge,.Panel(SAFETY))
+    }
+    if s.tor && height>=460 {
+        let msg=if s.circuit.failed { "Tor sin verificar. Navegación bloqueada." } else if s.circuit.ready { "Ruta confirmada por Tor Project   ·   Tu huella puede identificarte" } else if s.circuit.check!=0 { "Verificando la ruta…" } else { "Conectando a Tor   ·   ${s.circuit.progress}%" }
+        let pad:i32=if w>=670 && height>=520 { 246 } else { 6 }
+        label(dc,rect(if w<920 { 8 } else { pad },HEADER+(if w>=670 && w<920 && height>=520 { 72 } else { 11 }),if w<920 { w-16 } else { w-2*pad },24),msg,ft.small,if s.circuit.failed { ROSE } else { VIOLET },true)
+    }
+}
+
+const SITE_NAMES: [str;8]=["YouTube","Google","Wikipedia","GitHub","Reddit","Spotify","DuckDuckGo","Verificar Tor"]
+const SITE_URLS: [str;8]=["https://www.youtube.com/","https://www.google.com/","https://es.wikipedia.org/wiki/Wikipedia:Portada","https://github.com/","https://www.reddit.com/","https://open.spotify.com/","https://duckduckgo.com/","https://check.torproject.org/"]
+
+fn calendar() -> str needs { Win } {
+    let parts:[u16;8]=[0,0,0,0,0,0,0,0]
+    Win.clock(mut parts)
+    let days:[str;7]=["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"]
+    let months:[str;13]=["","ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"]
+    "${days[parts[2].to_u64()]}  ${parts[3]}  ${months[parts[1].to_u64()]}"
+}
+fn two(n: u16) -> str { if n<10 { "0$n" } else { "$n" } }
+fn local_clock() -> str needs { Win } {
+    let parts:[u16;8]=[0,0,0,0,0,0,0,0]
+    Win.clock(mut parts)
+    "${two(parts[4])}:${two(parts[5])}"
+}
+test "atajos integrados y formato de reloj" {
+    for url in SITE_URLS { assert normal_navigation(url) }
+    assert two(3)=="03" && two(25)=="25"
+}
+
+fn shelf_links(dc: u64,mut f: Frame,ft: Fonts,s: Session,left: i32,y: i32,span: i32,shelf: u8) needs { Win,std.Unsafe } {
+    let saved=shelf==1
+    let count=if saved { s.marks.len() } else { s.tabs.len()-1 }
+    if count==0 {
+        let msg=if saved { "Pulsa Ctrl + D en una página para guardarla aquí." } else { "Solo tienes esta pestaña abierta." }
+        label(dc,rect(left,y+3,span,30),msg,ft.body,SNOW,true)
+        let a=rect(left+span/2-84,y+42,168,31)
+        label(dc,a,if saved { "Abrir favoritos" } else { "Nueva pestaña" },ft.medium,if hot(f) { SNOW } else { accent(s) },true)
+        hit(mut f,a,if saved { .Panel(SAVED) } else { .New })
+        return
+    }
+    let columns:i32=if !saved && count>4 { 4 } else { 2 }
+    let width=(span-28)/columns-4
+    let row:u64=0
+    let n=if saved { s.marks.len() } else { s.tabs.len() }
+    for j in 0..n {
+        if row>=2*columns.to_u64() { break }
+        let i=if saved { n-1-j } else { j }
+        if !saved && i==s.active { continue }
+        let x=left+16+(row%columns.to_u64()).to_i32()*(width+4)
+        let r=rect(x,y+(row/columns.to_u64()).to_i32()*43-4,width,39)
+        let more=row==3 && count>4 && saved
+        let title=if more { "Ver todos los favoritos" } else if saved { compact_url(s.marks[i]) } else { s.tabs[i].page.title.clone() }
+        if hot(f) { box(dc,r,0x303039,9) }
+        let image=if saved { 0 } else { tab_image(s.tabs[i].engine) }
+        if image!=0 { site_icon(dc,image,x+9,r.y+11,17) }
+        else { label(dc,rect(x+2,r.y,31,39),if saved { "" } else { "" },ft.icon,accent(s),true) }
+        label(dc,rect(x+36,r.y,width-44,39),title,ft.medium,SNOW)
+        if more { hit(mut f,r,.Panel(SAVED)) }
+        else if saved { hit(mut f,r,.Go(s.marks[i].clone())) }
+        else { hit(mut f,r,.TabAt(i)) }
+        row+=1
+    }
+}
+
+// La onda usa el fondo ya rasterizado a la densidad de la ventana.
+// Se desplazan franjas contiguas sin estirar el texto ni el contenido web.
+priv fn wave_margin(height: i32,tor: bool,motion: bool) -> i32 {
+    if tor || !motion { 0 } else { std.num.max(8,height/24) }
+}
+fn wave_y(phase: f64,u: f64,pad: i32) -> i32 {
+    let sway=0.61*std.f64.sin(phase+u*5.1)+0.36*std.f64.sin(u*8.4-phase*2.0)
+    pad+(pad.to_f64()*sway).to_i32()
+}
+fn wave_frame(dc: u64,source: u64,s: Session,damage: Rect) needs { Win } {
+    let w=s.background_w
+    let h=s.background_h
+    let top=px(HEADER,s.dpi)
+    let pad=wave_margin(h,false,true)
+    let phase=(s.moment%11200).to_f64()*6.283185307/11200.0
+    let x=if damage.r==0 { 0 } else { px(damage.x,s.dpi) }
+    let last=if damage.r==0 { w } else { std.num.min(w,px(damage.r,s.dpi)) }
+    let y=if damage.r==0 { 0 } else { std.num.max(0,px(damage.y,s.dpi)-top) }
+    let end=if damage.r==0 { h } else { std.num.min(h,px(damage.b,s.dpi)-top) }
+    let stride=std.num.max(1,w/512)
+    let offset=wave_y(phase,(x/stride*stride).to_f64()/w.to_f64(),pad)
+    let boundary=(x/stride+1)*stride
+    while boundary<last {
+        let v=wave_y(phase,boundary.to_f64()/w.to_f64(),pad)
+        if v!=offset {
+            Win.copy(dc,x,top+y,boundary-x,end-y,source,x,y+offset,0x00cc0020)
+            offset=v
+            x=boundary
+        }
+        boundary+=stride
+    }
+    if x<last { let _=Win.copy(dc,x,top+y,last-x,end-y,source,x,y+offset,0x00cc0020) }
+}
+test "ondas rojas sin bordes vacíos y pausa por movimiento reducido" {
+    assert wave_margin(900,true,true)==0 && wave_margin(900,false,false)==0
+    let margin=wave_margin(900,false,true)
+    assert wave_y(0.0,0.5,margin)!=wave_y(1.5,0.5,margin)
+    for i in 0..100u64 {
+        let y=wave_y(i.to_f64()*0.1,i.to_f64()/100.0,margin)
+        assert y>=0 && y<=2*margin
+    }
+}
+
+fn stagger(remaining: i32,i: i32) -> i32 {
+    std.num.clamp((remaining-300+60*i)*10/7,0,1000)
+}
+test "entrada escalonada con la misma posición final para cada acceso" {
+    for i in 0..6i32 {
+        assert stagger(1000,i)==1000 && stagger(0,i)==0
+    }
+    assert stagger(500,0)<stagger(500,5)
+}
+
+fn embers(dc: u64,w: i32,h: i32,time: u64) needs { Win } {
+    for i in 0..68i32 {
+        let cycle=(7100+i%5*1300).to_u64()
+        let t=((time+(i*1271).to_u64())%cycle).to_f64()/cycle.to_f64()
+        let x=((i*619)%997)*w/997+(26.0*t).to_i32()
+        let y=HEADER+(h.to_f64()*(0.95-t*0.91)).to_i32()
+        if x>w-6 || (x>w/2-333 && x<w/2+333 && y<HEADER+h*4/5) { continue }
+        let size=if i%5==0 { 3 } else { 2 }
+        let ink=mix_ink(0xac2546,0xff9dae,(std.f64.sin(3.14159*t)*840.0).to_i32())
+        if t>0.06 && t<0.94 { box(dc,rect(x,y,size,size),ink,1) }
+    }
+}

@@ -1,0 +1,70 @@
+namespace orbe
+
+// Dos interfaces de opciones de WebView2 en un único objeto inmutable.
+// Su duración es la del proceso principal, compartido entre entornos.
+@c_fn("orbe_options_query")
+pub fn opt_query(p: u64,iid: u64,out: u64) -> i32 {
+    provide { std.Unsafe } {
+        if iid==0 || out==0 { return -2147467261 }
+        let base=peek(p,1)
+        let a=peek(iid,0)
+        let b=peek(iid,1)
+        if (a==0 && b==0x46000000000000c0) || (a==0x47661e9a2fde08a8 && b==0xc5d1b9cea995058c) {
+            put(out,0,base)
+        } else if a==0x42a0c84f57d29cc3 && b==0xde79e1d5fbefe2b0 {
+            put(out,0,base+16)
+        } else { put(out,0,0); return -2147467262 }
+        0
+    }
+}
+@c_fn("orbe_options_ref")
+pub fn opt_reference(p: u64) -> u32 { if p!=0 { 1 } else { 0 } }
+@c_fn("orbe_options_string")
+pub fn opt_string(p: u64,out: u64) -> i32 {
+    if p==0 || out==0 { return -2147467261 }
+    provide { std.Unsafe } { put(out,0,0) }
+    0
+}
+@c_fn("orbe_options_version")
+pub fn opt_version_string(p: u64,out: u64) -> i32 {
+    if p==0 || out==0 { return -2147467261 }
+    provide { std.Unsafe } {
+        provide { Com,Win } {
+            let version=Com.alloc(64)
+            if version==0 { return -2147024882 }
+            Win.copy_name(version,wide("159.0.4402.50"),32)
+            put(out,0,version)
+        }
+    }
+    0
+}
+@c_fn("orbe_options_bool")
+pub fn opt_switch(p: u64,out: u64) -> i32 {
+    if p==0 || out==0 { return -2147467261 }
+    provide { std.Unsafe } {
+        std.ffi.MutPtr.from_raw<i32>(out).write_at(0,if p==peek(p,1) { 0 } else { 1 })
+    }
+    0
+}
+@c_fn("orbe_options_put")
+pub fn opt_fixed(p: u64,value: u64) -> i32 { if p==0 && value==0 { -2147467261 } else { -2147467263 } }
+fn extension_options() -> u64 needs { Com,std.Unsafe } {
+    let p=Com.alloc(160)
+    if p==0 { return 0 }
+    put(p,0,p+32)
+    put(p,1,p)
+    put(p,2,p+120)
+    put(p,3,p)
+    for slot in [4u64,15] {
+        put(p,slot,std.ffi.CFn.raw(Com.opt_q()))
+        put(p,slot+1,std.ffi.CFn.raw(Com.opt_ref()))
+        put(p,slot+2,std.ffi.CFn.raw(Com.opt_ref()))
+    }
+    put(p,7,std.ffi.CFn.raw(Com.opt_str()))
+    put(p,9,std.ffi.CFn.raw(Com.opt_str()))
+    put(p,11,std.ffi.CFn.raw(Com.opt_version()))
+    put(p,13,std.ffi.CFn.raw(Com.opt_bool()))
+    put(p,18,std.ffi.CFn.raw(Com.opt_bool()))
+    for slot in [8u64,10,12,14,19] { put(p,slot,std.ffi.CFn.raw(Com.opt_put())) }
+    p
+}

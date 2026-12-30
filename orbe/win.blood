@@ -1,0 +1,353 @@
+namespace orbe
+
+@repr(C) @derive(Copy)
+struct Rect { x: i32, y: i32, r: i32, b: i32 }
+@repr(C) @derive(Copy)
+struct Msg {
+    hwnd: u64 = 0, code: u32 = 0, pad: u32 = 0
+    key: u64 = 0, data: u64 = 0, time: u32 = 0
+    x: i32 = 0, y: i32 = 0, extra: u32 = 0
+}
+
+@repr(C) @derive(Copy)
+struct Size { w: i32 = 0, h: i32 = 0 }
+extern service Win {
+    fn stroke(argb: u32,width: f32,unit: i32,mut pen: u64) -> i32 = "GdipCreatePen1"
+    fn drop_stroke(pen: u64) -> i32 = "GdipDeletePen"
+    fn sweep(g: u64,pen: u64,x: i32,y: i32,w: i32,h: i32,start: f32,extent: f32) -> i32 = "GdipDrawArcI"
+    fn segment(g: u64,pen: u64,x: i32,y: i32,r: i32,b: i32) -> i32 = "GdipDrawLineI"
+    fn monitor(hwnd: u64,flags: u32) -> u64 = "MonitorFromWindow"
+    fn monitor_info(monitor: u64,@ptr mut info: [i32]) -> i32 = "GetMonitorInfoW"
+    fn placement(hwnd: u64,@ptr mut info: [u32]) -> i32 = "GetWindowPlacement"
+    fn restore_placement(hwnd: u64,@ptr info: [u32]) -> i32 = "SetWindowPlacement"
+    fn add_typeface(bytes: u64,size: u32,reserved: u64,mut amount: u32) -> u64 = "AddFontMemResourceEx"
+    fn rgba(w: i32,h: i32,stride: i32,format: i32,ptr: u64,mut img: u64) -> i32 = "GdipCreateBitmapFromScan0"
+    fn extent(dc: u64,@ptr text: [u16],length: i32,mut dims: Size) -> i32 = "GetTextExtentPoint32W"
+    fn crop_image(g: u64,image: u64,x: i32,y: i32,w: i32,h: i32,sx: i32,sy: i32,sw: i32,sh: i32,unit: i32,attrs: u64,cb: u64,data: u64) -> i32 = "GdipDrawImageRectRectI"
+    fn draw_image(g: u64,image: u64,x: i32,y: i32,w: i32,h: i32) -> i32 = "GdipDrawImageRectI"
+    fn filter_mode(g: u64,mode: i32) -> i32 = "GdipSetInterpolationMode"
+    fn pixel_mode(g: u64,mode: i32) -> i32 = "GdipSetPixelOffsetMode"
+    fn clock(@ptr mut time: [u16]) = "GetLocalTime"
+    fn plus(mut token: u64,@ptr options: [u64],output: u64) -> i32 = "GdiplusStartup"
+    fn plus_end(token: u64) = "GdiplusShutdown"
+    fn physical(dc: u64,mut points: Rect,count: i32) -> i32 = "LPtoDP"
+    fn graphics(dc: u64,mut g: u64) -> i32 = "GdipCreateFromHDC"
+    fn free_graphics(g: u64) -> i32 = "GdipDeleteGraphics"
+    fn smooth(g: u64,mode: i32) -> i32 = "GdipSetSmoothingMode"
+    fn path(mode: i32,mut path: u64) -> i32 = "GdipCreatePath"
+    fn free_path(path: u64) -> i32 = "GdipDeletePath"
+    fn close_path(path: u64) -> i32 = "GdipClosePathFigure"
+    fn arc(path: u64,x: i32,y: i32,w: i32,h: i32,degrees: f32,sweep: f32) -> i32 = "GdipAddPathArcI"
+    fn solid(color: u32,mut brush: u64) -> i32 = "GdipCreateSolidFill"
+    fn free_solid(brush: u64) -> i32 = "GdipDeleteBrush"
+    fn fill_path(g: u64,brush: u64,path: u64) -> i32 = "GdipFillPath"
+    fn opacity(hwnd: u64,key: u32,value: u8,flags: u32) -> i32 = "SetLayeredWindowAttributes"
+    fn sized_icon(module: u64,id: u64,kind: u32,w: i32,h: i32,flags: u32) -> u64 = "LoadImageW"
+    @c_symbol("orbe_window") fn proc() -> std.ffi.CFn<fn(u64,u32,u64,u64) -> u64>
+    fn register(@ptr cls: [u64]) -> u16 = "RegisterClassW"
+    fn copy_name(ptr: u64,@ptr name: [u16],count: i32) -> u64 = "lstrcpynW"
+    fn default_msg(hwnd: u64,msg: u32,wp: u64,lp: u64) -> u64 = "DefWindowProcW"
+    fn quit(result: i32) = "PostQuitMessage"
+    fn destroy(hwnd: u64) -> i32 = "DestroyWindow"
+    fn minimized(hwnd: u64) -> i32 = "IsIconic"
+    fn bg(dc: u64,color: u32) -> u32 = "SetBkColor"
+    fn brush_color(dc: u64,color: u32) -> u32 = "SetDCBrushColor"
+    fn stock(id: i32) -> u64 = "GetStockObject"
+    fn ctrl_id(hwnd: u64) -> i32 = "GetDlgCtrlID"
+    fn awareness(value: i64) -> i32 = "SetProcessDpiAwarenessContext"
+    fn dpi(hwnd: u64) -> i32 = "GetDpiForWindow"
+    fn system_dpi() -> i32 = "GetDpiForSystem"
+    fn map_mode(dc: u64,mode: i32) -> i32 = "SetMapMode"
+    fn units(dc: u64,w: i32,h: i32,p: u64) -> i32 = "SetWindowExtEx"
+    fn pixels(dc: u64,w: i32,h: i32,p: u64) -> i32 = "SetViewportExtEx"
+    fn find_window(@ptr cls: [u16],@ptr title: [u16]) -> u64 = "FindWindowW"
+    fn activate(hwnd: u64) -> i32 = "SetForegroundWindow"
+    fn timer(hwnd: u64,id: u64,ms: u32,fnptr: u64) -> u64 = "SetTimer"
+    fn cue(hwnd: u64,msg: u32,flag: u64,@ptr text: [u16]) -> u64 = "SendMessageW"
+    fn measure(dc: u64,@ptr s: [u16],len: i32,mut result: Size) -> i32 = "GetTextExtentPoint32W"
+    fn create(ex: u32, @ptr class_name: [u16], @ptr title: [u16], style: u32, x: i32,y: i32,w: i32,h: i32,parent: u64,menu: u64,instance: u64,param: u64) -> u64 = "CreateWindowExW"
+    fn show(hwnd: u64, cmd: i32) -> i32 = "ShowWindow"
+    fn move_box(hwnd: u64,x: i32,y: i32,w: i32,h: i32, repaint: i32) -> i32 = "MoveWindow"
+    fn zoomed(hwnd: u64) -> i32 = "IsZoomed"
+    fn outer(hwnd: u64,mut area: Rect) -> i32 = "GetWindowRect"
+    fn data(hwnd: u64,index: i32) -> u64 = "GetWindowLongPtrW"
+    fn update_data(hwnd: u64,index: i32,v: u64) -> u64 = "SetWindowLongPtrW"
+    fn position(hwnd: u64,after: u64,x: i32,y: i32,w: i32,h: i32,flags: u32) -> i32 = "SetWindowPos"
+    fn metric(i: i32,dpi: i32) -> i32 = "GetSystemMetricsForDpi"
+    fn capture(hwnd: u64) -> u64 = "SetCapture"
+    fn release_capture() -> i32 = "ReleaseCapture"
+    fn focused() -> u64 = "GetFocus"
+    fn foreground() -> u64 = "GetForegroundWindow"
+    fn animations(action: u32,n: u32,mut state: i32,flags: u32) -> i32 = "SystemParametersInfoW"
+    fn stop_timer(hwnd: u64,id: u64) -> i32 = "KillTimer"
+    fn post(hwnd: u64,code: u32,wp: u64,lp: u64) -> i32 = "PostMessageW"
+    fn focus(hwnd: u64) -> u64 = "SetFocus"
+    fn send(hwnd: u64,msg: u32,wp: u64,lp: u64) -> u64 = "SendMessageW"
+    fn set_text(hwnd: u64, @ptr text: [u16]) -> i32 = "SetWindowTextW"
+    fn get_text(hwnd: u64, @ptr mut text: [u16], max: i32) -> i32 = "GetWindowTextW"
+    fn get(mut msg: Msg,h: u64,a: u32,b: u32) -> i32 = "GetMessageW"
+    fn translate(msg: Msg) -> i32 = "TranslateMessage"
+    fn dispatch(msg: Msg) -> u64 = "DispatchMessageW"
+    fn valid(h: u64) -> i32 = "IsWindow"
+    fn key(n: i32) -> i16 = "GetKeyState"
+    fn client(h: u64,mut rect: Rect) -> i32 = "GetClientRect"
+    fn validate(h: u64,ptr: u64) -> i32 = "ValidateRect"
+    fn dc(hwnd: u64) -> u64 = "GetDC"
+    fn release(hwnd: u64,dc: u64) -> i32 = "ReleaseDC"
+    fn canvas(dc: u64) -> u64 = "CreateCompatibleDC"
+    fn dib(dc: u64,@ptr info: [i32],mode: u32,mut pixels_ptr: u64,section: u64,offset: u32) -> u64 = "CreateDIBSection"
+    fn bitmap(dc: u64,w: i32,h: i32) -> u64 = "CreateCompatibleBitmap"
+    fn copy(dest: u64,x: i32,y: i32,w: i32,h: i32,src: u64,u: i32,v: i32,op: u32) -> i32 = "BitBlt"
+    fn free_dc(dc: u64) -> i32 = "DeleteDC"
+    fn free(obj: u64) -> i32 = "DeleteObject"
+    fn select(dc: u64,obj: u64) -> u64 = "SelectObject"
+    fn font(height: i32,width: i32,angle: i32,ori: i32,weight: i32,italic: u32,under: u32,strike: u32,charset: u32,outp: u32,clip: u32,quality: u32,pitch: u32,@ptr face: [u16]) -> u64 = "CreateFontW"
+    fn mode(dc: u64,mode: i32) -> i32 = "SetBkMode"
+    fn ink(dc: u64,color: u32) -> u32 = "SetTextColor"
+    fn text(dc: u64,@ptr s: [u16],len: i32,mut box: Rect,fmt: u32) -> i32 = "DrawTextW"
+    fn brush(rgb: u32) -> u64 = "CreateSolidBrush"
+    fn pen(style: i32,w: i32,rgb: u32) -> u64 = "CreatePen"
+    fn round(dc: u64,x: i32,y: i32,r: i32,b: i32,rx: i32,ry: i32) -> i32 = "RoundRect"
+    fn oval(dc: u64,x: i32,y: i32,r: i32,b: i32) -> i32 = "Ellipse"
+    fn start(dc: u64,x: i32,y: i32,p: u64) -> i32 = "MoveToEx"
+    fn line(dc: u64,x: i32,y: i32) -> i32 = "LineTo"
+    fn dark(hwnd: u64,id: u32,mut value: u32,size: u32) -> i32 = "DwmSetWindowAttribute"
+    fn module(name: u64) -> u64 = "GetModuleHandleW"
+    fn icon(module: u64,id: u64) -> u64 = "LoadIconW"
+    fn resource(module: u64,id: u64) -> u64 = "LoadBitmapW"
+    fn scale_mode(dc: u64,mode: i32) -> i32 = "SetStretchBltMode"
+    fn scale(dest: u64,x: i32,y: i32,w: i32,h: i32,src: u64,u: i32,v: i32,sw: i32,sh: i32,op: u32) -> i32 = "StretchBlt"
+    fn repaint(hwnd: u64,area: u64,erase: i32) -> i32 = "InvalidateRect"
+    fn update(hwnd: u64) -> i32 = "UpdateWindow"
+    fn save(dc: u64) -> i32 = "SaveDC"
+    fn restore(dc: u64,level: i32) -> i32 = "RestoreDC"
+    fn local_point(hwnd: u64,mut point: Size) -> i32 = "ScreenToClient"
+    fn clip(dc: u64,x: i32,y: i32,r: i32,b: i32) -> i32 = "IntersectClipRect"
+    fn cursor(h: u64,id: u64) -> u64 = "LoadCursorW"
+    fn set_cursor(cursor: u64) -> u64 = "SetCursor"
+    fn size(index: i32) -> i32 = "GetSystemMetrics"
+}
+
+fn rgb(hex: u32) -> u32 { (hex >> 16) | (hex & 0xff00) | ((hex & 255) << 16) }
+fn rect(x: i32,y: i32,w: i32,h: i32) -> Rect { Rect { x:x, y:y, r:x+w, b:y+h } }
+fn font(height: i32,weight: i32,face: str = "Lato") -> u64 needs { Win } {
+    Win.font(-height,0,0,0,weight,0,0,0,1,0,0,4,0,wide(face))
+}
+fn box(dc: u64,area: Rect,color: u32,radius: i32 = 0,edge: u32 = 0) needs { Win } {
+    if radius>=3 && area.r-area.x>=8 && area.b-area.y>=8 {
+        if smooth_box(dc,area,color,radius,edge) { return }
+    }
+    let brush = Win.brush(rgb(color))
+    let pen = Win.pen(0,1,rgb(if edge == 0 { color } else { edge }))
+    let prev = Win.select(dc,brush)
+    let prevp = Win.select(dc,pen)
+    Win.round(dc,area.x,area.y,area.r,area.b,radius*2,radius*2)
+    Win.select(dc,prevp)
+    Win.select(dc,prev)
+    Win.free(brush)
+    let _ = Win.free(pen)
+}
+fn label(dc: u64,area: Rect,s: str,face: u64,color: u32,center: bool = false) needs { Win } {
+    let bounds = area
+    let prev = Win.select(dc,face)
+    Win.ink(dc,rgb(color))
+    let flags: u32 = if center { 0x8825 } else { 0x8824 }
+    Win.text(dc,wide(s),-1,mut bounds,flags)
+    let _ = Win.select(dc,prev)
+}
+
+
+fn px(value: i32,dpi: i32) -> i32 { (value*dpi+48)/96 }
+fn logical(value: i32,dpi: i32) -> i32 { (value*96+dpi/2)/dpi }
+fn move_input(hwnd: u64,a: Rect,dpi: i32) needs { Win } {
+    let _=Win.move_box(hwnd,px(a.x,dpi),px(a.y,dpi),px(a.r-a.x,dpi),px(a.b-a.y,dpi),0)
+}
+
+test "resolución y coordenadas en pantallas de alta densidad" {
+    for dpi in [96i32,120,144,168,192,240] {
+        for p in [12i32,33,96,127,582,1200] {
+            assert logical(px(p,dpi),dpi)==p
+        }
+    }
+}
+
+const WINDOW_CLASS: str = "Khaos.Desktop.11"
+const BAR: u32 = 0x24242c
+fn register_ui(mark_id: u64) -> bool needs { Win,Com,std.Unsafe } {
+    let name=Com.alloc(128)
+    if name==0 { return false }
+    defer Com.free(name)
+    Win.copy_name(name,wide(WINDOW_CLASS),64)
+    let cls=Vec.filled<u64>(9,0)
+    cls[0]=11
+    cls[1]=std.ffi.CFn.raw(Win.proc())
+    cls[3]=Win.module(0)
+    cls[4]=Win.icon(cls[3],mark_id)
+    cls[5]=Win.cursor(0,32512)
+    cls[8]=name
+    Win.register(cls)!=0
+}
+
+@c_fn("orbe_window")
+pub fn window_proc(hwnd: u64,msg: u32,wp: u64,lp: u64) -> u64 {
+    provide { Win } {
+        if msg==0x83 && wp!=0 {
+            if Win.zoomed(hwnd)!=0 && lp!=0 && (Win.data(hwnd,-16)&0x00c00000)!=0 {
+                provide { std.Unsafe } { inset_maximized(hwnd,lp) }
+            }
+            return 0
+        }
+        if msg==0x24 && lp!=0 {
+            let dpi=std.num.max(96,Win.dpi(hwnd))
+            provide { std.Unsafe } {
+                let dims=std.ffi.MutPtr.from_raw<i32>(lp)
+                dims.write_at(6,px(400,dpi))
+                dims.write_at(7,px(360,dpi))
+            }
+            return 0
+        }
+        if msg==0x84 {
+            if (Win.data(hwnd,-16)&0x00c00000)==0 { return 1 }
+            return frame_hit(hwnd,lp)
+        }
+        if msg==0x2e0 && lp!=0 {
+            provide { std.Unsafe } {
+                let r=std.ffi.Ptr.from_raw<i32>(lp)
+                let _=Win.position(hwnd,0,r.read_at(0),r.read_at(1),r.read_at(2)-r.read_at(0),r.read_at(3)-r.read_at(1),0x14)
+            }
+            return 0
+        }
+        if msg==2 { Win.quit(0); return 0 }
+        if msg==16 { Win.destroy(hwnd); return 0 }
+        if msg==20 { return 1 }
+        if msg==0x111 && (wp & 65535)==100 && ((wp>>16)==256 || (wp>>16)==512) {
+            let _=Win.post(hwnd,0x8003,0,0)
+        }
+        if msg==0x133 && Win.ctrl_id(lp)==100 {
+            Win.ink(wp,rgb(SNOW))
+            Win.bg(wp,rgb(BAR))
+            Win.brush_color(wp,rgb(BAR))
+            return Win.stock(18)
+        }
+        Win.default_msg(hwnd,msg,wp,lp)
+    }
+}
+
+fn inset_maximized(hwnd: u64,lp: u64) needs { Win,std.Unsafe } {
+    let dpi=std.num.max(96,Win.dpi(hwnd))
+    let pad=Win.metric(92,dpi)
+    let x=pad+Win.metric(32,dpi)
+    let y=pad+Win.metric(33,dpi)
+    let old=std.ffi.Ptr.from_raw<i32>(lp)
+    let area=std.ffi.MutPtr.from_raw<i32>(lp)
+    area.write_at(0,old.read_at(0)+x)
+    area.write_at(1,old.read_at(1)+y)
+    area.write_at(2,old.read_at(2)-x)
+    area.write_at(3,old.read_at(3)-y)
+}
+fn window_button_width(w: i32) -> i32 { if w>=660 { 40 } else { 32 } }
+fn signed_coord(v: u64) -> i32 {
+    let n=(v&65535).to_i32()
+    if n>=32768 { n-65536 } else { n }
+}
+fn resize_edge(x: i32,y: i32,w: i32,h: i32) -> u64 {
+    if y<4 { if x<7 { return 13 }; if x>=w-7 { return 14 }; return 12 }
+    if y>=h-5 { if x<7 { return 16 }; if x>=w-7 { return 17 }; return 15 }
+    if x<4 { return 10 }
+    if x>=w-4 { return 11 }
+    1
+}
+fn drag_gap(x: i32,w: i32,count: i32) -> bool {
+    if count<1 || count>8 { return false }
+    let wide=w>=660
+    let end=(if wide { 40 } else { 5 })+count*tab_width(w,count)+(if count<8 { 31 } else { 0 })
+    x>=end && x<w-3*window_button_width(w)-(if wide { 143 } else { 38 })
+}
+fn frame_hit(hwnd: u64,lp: u64) -> u64 needs { Win } {
+    let p=Size { w:signed_coord(lp),h:signed_coord(lp>>16) }
+    Win.local_point(hwnd,mut p)
+    let area=rect(0,0,0,0)
+    Win.client(hwnd,mut area)
+    let dpi=std.num.max(96,Win.dpi(hwnd))
+    let w=logical(area.r,dpi)
+    let x=logical(p.w,dpi)
+    let y=logical(p.h,dpi)
+    if Win.zoomed(hwnd)==0 {
+        let edge=resize_edge(x,y,w,logical(area.b,dpi))
+        if edge!=1 { return edge }
+    }
+    if y<33 && drag_gap(x,w,Win.data(hwnd,-21).to_i32()) { return 2 }
+    1
+}
+
+test "la zona de arrastre respeta pestañas, Tor y los controles de ventana" {
+    for w in [400i32,640,660,900,1220,1920] {
+        for n in 1..9i32 {
+            assert !drag_gap(w-18,w,n)
+            assert !drag_gap(11,w,n)
+            assert tab_width(w,n)>22
+            assert drag_gap(w-3*window_button_width(w)-(if w>=660 { 144 } else { 39 }),w,n)
+        }
+    }
+    assert resize_edge(1,1,800,600)==13
+    assert resize_edge(699,16,800,600)==1
+    assert signed_coord(65535)== -1
+}
+
+// Antialiasing de los contornos en píxeles físicos, incluida escala fraccionaria.
+fn round_fill(g: u64,r: Rect,curve: i32,color: u32) -> bool needs { Win } {
+    let path:u64=0
+    let brush:u64=0
+    if Win.path(0,mut path)!=0 { return false }
+    defer Win.free_path(path)
+    if Win.solid(if color>0xffffff { color } else { 0xff000000 | color },mut brush)!=0 { return false }
+    defer Win.free_solid(brush)
+    let d=std.num.min(curve*2,std.num.min(r.r-r.x,r.b-r.y))
+    if d<1 { return false }
+    Win.arc(path,r.x,r.y,d,d,180.0,90.0)
+    Win.arc(path,r.r-d,r.y,d,d,270.0,90.0)
+    Win.arc(path,r.r-d,r.b-d,d,d,0.0,90.0)
+    Win.arc(path,r.x,r.b-d,d,d,90.0,90.0)
+    Win.close_path(path)
+    Win.fill_path(g,brush,path)==0
+}
+
+fn smooth_box(dc: u64,area: Rect,color: u32,radius: i32,edge: u32) -> bool needs { Win } {
+    let r=area
+    if Win.physical(dc,mut r,2)==0 { return false }
+    let curve=std.num.max(1,((r.b-r.y)*radius+(area.b-area.y)/2)/(area.b-area.y))
+    let saved=Win.save(dc)
+    if saved==0 { return false }
+    defer Win.restore(dc,saved)
+    Win.map_mode(dc,1)
+    let g:u64=0
+    if Win.graphics(dc,mut g)!=0 { return false }
+    defer Win.free_graphics(g)
+    Win.smooth(g,4)
+    if edge!=0 {
+        if !round_fill(g,r,curve,edge) { return false }
+        r.x+=1
+        r.y+=1
+        r.r-=1
+        r.b-=1
+        return round_fill(g,r,curve-1,color)
+    }
+    round_fill(g,r,curve,color)
+}
+
+// Memoria BGRA nativa compartida entre GDI y GDI+, sin leer la pantalla.
+fn canvas_bitmap(dc: u64,w: i32,h: i32) -> u64 needs { Win } {
+    let info:[i32;10]=[40,w,-h,0x200001,0,0,0,0,0,0]
+    let ptr:u64=0
+    let surface=Win.dib(dc,info,0,mut ptr,0,0)
+    if surface!=0 { surface } else { Win.bitmap(dc,w,h) }
+}
+
+fn measured(dc: u64,text: str,face: u64) -> i32 needs { Win } {
+    let dims=Size {}
+    let previous=Win.select(dc,face)
+    let utf=wide(text)
+    Win.extent(dc,utf,utf.len().to_i32()-1,mut dims)
+    Win.select(dc,previous)
+    dims.w
+}

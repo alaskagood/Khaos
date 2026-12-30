@@ -1,0 +1,100 @@
+namespace orbe
+
+// ICoreWebView2_15 entrega el icono del sitio. No se consulta a terceros.
+const FAV_API: [u64;2]=[0x4a667dae517b2d1du64,0x1895fb2f3510f4a4u64]
+const ICON_STREAM: u64=22
+const ICON_PNG: u64=23
+const ICON_VERSION: u64=24
+
+fn discard_icon(ctx: u64) needs { Com,std.Unsafe } {
+    put(ctx,ICON_VERSION,peek(ctx,ICON_VERSION)+1)
+    let old=peek(ctx,ICON_PNG)
+    if old!=0 { let _=Com.dispose(old) }
+    release(peek(ctx,ICON_STREAM))
+    put(ctx,ICON_PNG,0)
+    put(ctx,ICON_STREAM,0)
+}
+fn request_icon(ctx: u64) needs { Com,std.Unsafe } {
+    let api=cast_to(peek(ctx,CORE),FAV_API)
+    if api==0 { return }
+    defer release(api)
+    let generation=peek(ctx,ICON_VERSION)+1
+    put(ctx,ICON_VERSION,generation)
+    let cb=handler(ctx,1000+generation,[0x49d77da8a2508329u64,0x8dee4a5e12fa058cu64])
+    if cb==0 { return }
+    defer release(cb)
+    let _=Com.favicon(method(api,112),api,0,cb)
+}
+struct Marks {
+    bitmap: [u64;9]=[0,0,0,0,0,0,0,0,0]
+    stream: [u64;9]=[0,0,0,0,0,0,0,0,0]
+}
+fn load_marks() -> Marks needs { Com,Win,std.Unsafe } {
+    let m=Marks {}
+    let module=Win.module(0)
+    for i in 0..9u64 {
+        let res=Com.index_resource(module,10+i,10)
+        if res==0 { continue }
+        let raw=Com.lock_resource(Com.load_resource(module,res))
+        if raw==0 { continue }
+        let stream=Com.stream(raw,Com.resource_size(module,res))
+        if stream==0 { continue }
+        let bitmap:u64=0
+        if Com.decode(stream,mut bitmap)!=0 { release(stream); continue }
+        m.stream[i]=stream
+        m.bitmap[i]=bitmap
+    }
+    m
+}
+fn unload_marks(m: Marks) needs { Com,std.Unsafe } {
+    for i in 0..9u64 {
+        if m.bitmap[i]!=0 { let _=Com.dispose(m.bitmap[i]) }
+        release(m.stream[i])
+    }
+}
+fn site_icon(dc: u64,image: u64,x: i32,y: i32,size: i32,height: i32=0) needs { Win } {
+    if image==0 { return }
+    let r=rect(x,y,size,if height>0 { height } else { size })
+    if Win.physical(dc,mut r,2)==0 { return }
+    let saved=Win.save(dc)
+    if saved==0 { return }
+    defer Win.restore(dc,saved)
+    Win.map_mode(dc,1)
+    let g:u64=0
+    if Win.graphics(dc,mut g)!=0 { return }
+    defer Win.free_graphics(g)
+    Win.filter_mode(g,7)
+    Win.pixel_mode(g,4)
+    let _=Win.draw_image(g,image,r.x,r.y,r.r-r.x,r.b-r.y)
+}
+
+// Acceso en el mismo hilo de ventana que recibe los eventos de WebView2.
+// No conservar la imagen al salir de la llamada de dibujo.
+fn tab_image(engine: u64) -> u64 needs { std.Unsafe } {
+    if engine==0 { return 0 }
+    peek(engine,ICON_PNG)
+}
+
+// Fuentes privadas del proceso. Windows libera los registros al terminar.
+fn load_typefaces() needs { Win,Com } {
+    let module=Win.module(0)
+    for id in 20..23u64 {
+        let res=Com.index_resource(module,id,10)
+        if res==0 { continue }
+        let raw=Com.lock_resource(Com.load_resource(module,res))
+        if raw!=0 {
+            let count:u32=0
+            let _=Win.add_typeface(raw,Com.resource_size(module,res),0,mut count)
+        }
+    }
+}
+
+fn load_emblem(tor: bool) -> u64 needs { Win,Com } {
+    let module=Win.module(0)
+    let res=Com.index_resource(module,page_mark(tor),10)
+    if res==0 || Com.resource_size(module,res)!=384*384*4 { return 0 }
+    let raw=Com.lock_resource(Com.load_resource(module,res))
+    let image:u64=0
+    if raw==0 || Win.rgba(384,384,1536,0x26200a,raw,mut image)!=0 { return 0 }
+    image
+}

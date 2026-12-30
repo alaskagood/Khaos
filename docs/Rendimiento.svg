@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="550" viewBox="0 0 1080 550" role="img" aria-labelledby="title desc">
+<title id="title">Khaos 0.10 frente a Khaos 0.11</title>
+<desc id="desc">Siete pares de aperturas de la portada. Cada fila compara la nueva medida con su propio valor anterior. Menor es mejor.</desc>
+<rect width="1080" height="550" fill="#101016" rx="24"/>
+<g font-family="Segoe UI,Arial,sans-serif" fill="#fbfaff">
+<text x="44" y="57" font-weight="bold" font-size="30">Rendimiento en Windows x64</text>
+<text x="44" y="90" fill="#b7b5cc" font-size="18">Medianas de 7 aperturas por versión  ·  Cada fila usa su propia escala</text>
+<circle cx="772" cy="53" r="7" fill="#6b6880"/><text x="790" y="60" font-size="19">0.10</text>
+<circle cx="893" cy="53" r="7" fill="#ff405e"/><text x="912" y="60" font-size="19">0.11</text>
+<path d="M44 116H1036" stroke="#2c2936"/>
+<text x="44" y="159" font-size="21">Ejecutable</text>
+<rect x="284" y="133" width="438" height="12" rx="6" fill="#6b6880"/>
+<rect x="284" y="155" width="84.1" height="12" rx="6" fill="#ff405e"/>
+<g font-size="17"><text x="755" y="145" fill="#b9b5cc">26,85 MB</text><text x="755" y="169" font-weight="bold">5,15 MB</text></g>
+<text x="1036" y="160" text-anchor="end" font-weight="bold" fill="#ff7086" font-size="25">−80,8 %</text>
+<path d="M44 193H1036" stroke="#2c2936"/>
+<text x="44" y="236" font-size="21">Inicio de ventana</text>
+<rect x="284" y="210" width="438" height="12" rx="6" fill="#6b6880"/>
+<rect x="284" y="232" width="385.1" height="12" rx="6" fill="#ff405e"/>
+<g font-size="17"><text x="755" y="222" fill="#b9b5cc">149 ms</text><text x="755" y="246" font-weight="bold">131 ms</text></g>
+<text x="1036" y="237" text-anchor="end" font-weight="bold" fill="#ff7086" font-size="25">−12,1 %</text>
+<path d="M44 270H1036" stroke="#2c2936"/>
+<text x="44" y="313" font-size="21">Memoria privada</text>
+<rect x="284" y="287" width="438" height="12" rx="6" fill="#6b6880"/>
+<rect x="284" y="309" width="318.6" height="12" rx="6" fill="#ff405e"/>
+<g font-size="17"><text x="755" y="299" fill="#b9b5cc">51,04 MB</text><text x="755" y="323" font-weight="bold">37,12 MB</text></g>
+<text x="1036" y="314" text-anchor="end" font-weight="bold" fill="#ff7086" font-size="25">−27,3 %</text>
+<path d="M44 347H1036" stroke="#2c2936"/>
+<text x="44" y="390" font-size="21">Memoria residente</text>
+<rect x="284" y="364" width="438" height="12" rx="6" fill="#6b6880"/>
+<rect x="284" y="386" width="263.3" height="12" rx="6" fill="#ff405e"/>
+<g font-size="17"><text x="755" y="376" fill="#b9b5cc">76,75 MB</text><text x="755" y="400" font-weight="bold">46,14 MB</text></g>
+<text x="1036" y="391" text-anchor="end" font-weight="bold" fill="#ff7086" font-size="25">−39,9 %</text>
+<path d="M44 424H1036" stroke="#2c2936"/>
+<text x="44" y="467" font-size="21">Tiempo de CPU</text>
+<rect x="284" y="441" width="438" height="12" rx="6" fill="#6b6880"/>
+<rect x="284" y="463" width="417.6" height="12" rx="6" fill="#ff405e"/>
+<g font-size="17"><text x="755" y="453" fill="#b9b5cc">688 ms</text><text x="755" y="477" font-weight="bold">656 ms</text></g>
+<text x="1036" y="468" text-anchor="end" font-weight="bold" fill="#ff7086" font-size="25">−4,7 %</text>
+<text x="44" y="523" font-size="16" fill="#b7b5cc">Solo el proceso de Khaos con la portada abierta. No incluye la carga de sitios ni los procesos de WebView2 o Tor.</text></g></svg>

@@ -1,0 +1,117 @@
+namespace paisaje
+
+// Ilustración para la página de inicio. Las ondas y los destellos
+// se calculan durante la compilación y se empaquetan como un recurso local.
+const W: u32 = 2560
+const H: u32 = 1440
+fn random(n: u32) -> f64 {
+    let v = n.to_u64() * 48271 + 9973
+    let r = (v ^ (v >> 13)) * 16381
+    ((r ^ (r >> 16)) % 10009).to_f64()/10009.0
+}
+fn channel(a: u32,b: u32,t: f64) -> u32 {
+    ((a & 255).to_f64()*(1.0-t)+(b & 255).to_f64()*t).to_u32()
+}
+fn blend(a: u32,b: u32,mix: f64) -> u32 {
+    let t = std.num.clamp(mix,0.0,1.0)
+    channel(a,b,t) | (channel(a>>8,b>>8,t)<<8) | (channel(a>>16,b>>16,t)<<16)
+}
+fn sq(x: f64) -> f64 { x*x }
+fn render() -> Vec<u32> {
+    let img=Vec.filled<u32>((W*H).to_u64(),0)
+    for x in 0..W {
+        let u=x.to_f64()/W.to_f64()
+        let arc=0.725+0.135*std.f64.sin(4.8*u-0.3)-0.24*sq(u)+0.043*std.f64.sin(13.0*u)
+        let curve=0.875-0.115*std.f64.sin(5.4*u-2.6)-0.51*sq(u)
+        let top=0.975+0.074*std.f64.sin(5.1*u)-0.72*sq(sq(u))
+        let side=0.3+0.7*u
+        for y in 0..H {
+            let v=y.to_f64()/H.to_f64()
+            let grain=random(y*W+x)
+            let c=0x0b0b10u32
+            let d=v-arc
+            let k=v-curve
+            let a=v-top
+            let sweep=std.num.clamp(2.7*(v-0.42)+5.1*sq(u-0.42),0.0,1.0)
+            c=blend(c,0x700225,sweep*0.69/(1.0+sq(d*6.0)))
+            c=blend(c,0xfd093b,side/(1.0+sq(d*23.0)))
+            if d>0.0 { c=blend(c,0x21071b,0.8/(1.0+sq(d*16.0))) }
+            c=blend(c,0xff8d91,side*0.91/(1.0+sq(d*490.0)))
+            c=blend(c,0xff143e,side*0.96/(1.0+sq(k*16.0)))
+            if k>0.0 {
+                c=blend(c,0x0c0715,0.96/(1.0+sq(k*6.0)))
+                let line=std.f64.sin(650.0*k/(1.0+5.0*k))
+                c=blend(c,0xff4464,sq(line)*0.19/(1.0+sq(k*8.0)))
+            }
+            c=blend(c,0xffb3bb,0.85/(1.0+sq(k*600.0)))
+            c=blend(c,0xfb0536,side*0.73/(1.0+sq(a*11.0)))
+            if a>0.0 { c=blend(c,0x07070e,0.94/(1.0+sq(a*5.0))) }
+            c=blend(c,0xff6b7b,side/(1.0+sq(a*240.0)))
+            c=blend(c,0xffe1de,0.014*grain)
+            if grain>0.99945 { c=blend(c,0xffd7de,0.43) }
+            let mask=std.num.clamp((v-0.44)*5.5+sq(u-0.46)*7.5-0.16,0.0,1.0)
+            img[(y*W+x).to_u64()]=blend(0x0b0b10,c,mask)
+        }
+    }
+    img
+}
+
+// Campo violeta con órbitas elípticas. Los cuerpos móviles se pintan en inicio.blood.
+fn nocturne() -> Vec<u32> {
+    let img=Vec.filled<u32>((W*H).to_u64(),0)
+    for y in 0..H {
+        let v=y.to_f64()/H.to_f64()
+        for x in 0..W {
+            let u=x.to_f64()/W.to_f64()-0.5
+            let r=std.f64.sqrt(sq(u*1.66)+sq((v-0.48+u*0.31)*1.58))
+            let halo=1.0/(1.0+sq((r-0.85)*5.1))
+            let grain=random(y*W+x)
+            let c=blend(0x0b0b10,0x301458,halo*0.86)
+            let edge=v-0.88+1.21*sq(u)+0.26*u
+            let line=v-0.925+0.69*sq(u)-0.2*u
+            c=blend(c,0x822ff1,0.85/(1.0+sq(edge*11.0)))
+            c=blend(c,0xd683ff,0.63/(1.0+sq(edge*127.0)))
+            if edge>0.0 { c=blend(c,0x110b23,0.91/(1.0+sq(edge*8.0))) }
+            c=blend(c,0x6245ff,0.85/(1.0+sq(line*16.0)))
+            if line>0.0 { c=blend(c,0x070914,0.86) }
+            c=blend(c,0x95d4ff,0.88/(1.0+sq(line*530.0)))
+            for j in 0..3i32 {
+                let d=r-(0.685+0.078*j.to_f64())
+                if d> -0.0012 && d<0.0012 { c=blend(c,0xcea7ff,0.27/(1.0+sq(d*1100.0))) }
+            }
+            c=blend(c,0xf8ebff,grain*0.018)
+            if grain>0.9986 { c=blend(c,0xdcdcff,(grain-0.9986)*440.0) }
+            let fade=std.num.clamp((r-0.36)*3.5,0.0,1.0)
+            img[(y*W+x).to_u64()]=blend(0x0b0b10,c,fade)
+        }
+    }
+    img
+}
+fn save_art(img: Vec<u32>,path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let b = std.bytes.Bytes.new()
+    b.push_str("BM")
+    b.push_u32_le(54+W*H*3)
+    b.push_u32_le(0)
+    b.push_u32_le(54)
+    b.push_u32_le(40)
+    b.push_u32_le(W)
+    b.push_u32_le(H)
+    b.push_u16_le(1)
+    b.push_u16_le(24)
+    for i in 0..6u64 { b.push_u32_le(0) }
+    for y in 0..H {
+        for x in 0..W {
+            let c = img[((H-1-y)*W+x).to_u64()]
+            b.push_byte((c&255).to_u8())
+            b.push_byte(((c>>8)&255).to_u8())
+            b.push_byte(((c>>16)&255).to_u8())
+        }
+    }
+    std.sys.Fs.write(path,std.bytes.Bytes.into_vec(move b))?
+}
+
+
+pub fn main() needs { std.sys.Fs } fails { std.sys.IoError } {
+    save_art(render(),"Horizonte.bmp")?
+    save_art(nocturne(),"Umbral.bmp")?
+}

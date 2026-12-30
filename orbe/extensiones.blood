@@ -1,0 +1,166 @@
+namespace orbe
+
+const EXTENSIONS: u8=5
+const EXT_OPTIONS: u64=25
+const EXT_LIST: u64=26
+const EXT_RESULT: u64=27
+struct Addon { name: str, enabled: bool, slot: u64 }
+fn engine_component(id: str) -> bool {
+    id=="dgiklkfkllikcanfonkcabmbdfmgleag" || id=="mhjfbmdgcfjbbpaeojofohoefgiehjai"
+}
+test "los componentes de Microsoft no aparecen como complementos instalados" {
+    assert engine_component("mhjfbmdgcfjbbpaeojofohoefgiehjai")
+    assert engine_component("dgiklkfkllikcanfonkcabmbdfmgleag")
+    assert !engine_component("abcdefghijklmnopabcdefghijklmnop")
+}
+struct Addons {
+    options: u64=0
+    engine: u64=0
+    active: bool=false
+    busy: bool=false
+    rows: Vec<Addon>=[]
+    message: str=""
+}
+fn active_options(a: Addons,tor: bool) -> u64 {
+    if !tor && a.active { a.options } else { 0 }
+}
+test "el perfil de extensiones nunca llega al modo Tor" {
+    let a=Addons { options:42 }
+    assert active_options(a,false)==0
+    a.active=true
+    assert active_options(a,false)==42 && active_options(a,true)==0
+}
+fn extension_profile(ctx: u64) -> u64 needs { Com,std.Unsafe } {
+    if ctx==0 || peek(ctx,TOR)!=0 || peek(ctx,EXT_OPTIONS)==0 { return 0 }
+    let api=cast_to(peek(ctx,CORE),[0x49b228be7a626017u64,0x902d52b3a23b65b8u64])
+    if api==0 { return 0 }
+    defer release(api)
+    let profile=read_object(api,105)
+    if profile==0 { return 0 }
+    defer release(profile)
+    cast_to(profile,[0x4cb4a1aa7b4c7906u64,0x41d513f809db23b7u64])
+}
+fn extension_at(ctx: u64,i: u64) -> u64 needs { Com,std.Unsafe } {
+    let list=peek(ctx,EXT_LIST)
+    if list==0 { return 0 }
+    let item:u64=0
+    if Com.item(method(list,4),list,i.to_u32(),mut item)<0 { return 0 }
+    item
+}
+fn extension_job(ctx: u64,job: u64,path: str,index: u64) -> bool needs { Com,std.Unsafe } {
+    let profile=extension_profile(ctx)
+    if profile==0 { return false }
+    defer release(profile)
+    let iid:[u64;2]=match job {
+        201 => [0x4601f107fce16a1cu64,0xd025ae4049fc758bu64]
+        202 => [0x4ab682b9df1aab27u64,0x148c39497a01e8aau64]
+        203 => [0x421f7fad30c186ceu64,0xb8dd71f0eaa8bca3u64]
+        _ => [0x4bb19b188e41909au64,0xbe507a460f93df8cu64]
+    }
+    let cb=handler(ctx,job,iid)
+    if cb==0 { return false }
+    defer release(cb)
+    if job==201 { return Com.raw_pair(method(profile,23),profile,cb)>=0 }
+    if job==202 { return Com.install(method(profile,22),profile,wide(path),cb)>=0 }
+    let item=extension_at(ctx,index)
+    if item==0 { return false }
+    defer release(item)
+    if engine_component(field(item,3)) { return false }
+    if job==203 { return Com.change(method(item,7),item,if number(item,6)==1 { 0 } else { 1 },cb)>=0 }
+    Com.raw_pair(method(item,5),item,cb)>=0
+}
+
+fn open_store(hwnd: u64,mut a: Addons,rules: u64) needs { Com,std.Unsafe } {
+    if a.busy { return }
+    if a.options==0 { a.options=extension_options() }
+    if a.engine!=0 { close_engine(a.engine); a.engine=0 }
+    if a.options!=0 { a.engine=begin_engine(hwnd,rules,false,a.options) }
+    a.busy=a.engine!=0
+    a.message=if a.busy { "Abriendo el perfil…" } else { "No se pudo abrir el perfil." }
+}
+fn refresh_store(mut a: Addons) needs { Com,std.Unsafe } {
+    let ctx=a.engine
+    if ctx==0 || peek(ctx,DIRTY)==0 { return }
+    put(ctx,DIRTY,0)
+    let phase=peek(ctx,PENDING)
+    put(ctx,PENDING,0)
+    let result=peek(ctx,EXT_RESULT)
+    put(ctx,EXT_RESULT,0)
+    let ok=peek(ctx,ERROR)==0
+    if ok && phase==ENV { ok=begin_controller(ctx) }
+    else if ok && phase==CONTROLLER {
+        ok=set_value(peek(ctx,CONTROLLER),4,0) && configure(ctx) && extension_job(ctx,201,"",0)
+    } else if result==201 && peek(ctx,EXT_LIST)!=0 {
+        let n=std.num.clamp(number(peek(ctx,EXT_LIST),3),0,500)
+        let rows:Vec<Addon>=[]
+        for i in 0..n.to_u64() {
+            let item=extension_at(ctx,i)
+            if item==0 { ok=false; break }
+            if !engine_component(field(item,3)) {
+                rows.push(Addon { name:field(item,4),enabled:number(item,6)==1,slot:i })
+            }
+            release(item)
+        }
+        if ok {
+            a.rows=move rows
+            a.active=true
+            a.busy=false
+            a.message="Perfil con extensiones activo"
+        }
+    } else if result>=202 && result<=204 {
+        ok=extension_job(ctx,201,"",0)
+    } else if result==205 {
+        a.message="No se completó. Revisa la carpeta."
+        a.busy=false
+        if !a.active { ok=false }
+    }
+    if !ok {
+        a.active=false
+        a.busy=false
+        a.message="Perfil no disponible. Actualiza WebView2."
+        close_engine(ctx)
+        a.engine=0
+    }
+}
+
+fn choose_addon(hwnd: u64) -> str needs { Com,std.Unsafe } {
+    let dialog:u64=0
+    if Com.instance([0x4ddee88adc1c5a9cu64,0xf7ae202af860a1a5u64],0,1,[0x4768d4add57c7288u64,0x60d53295969d02beu64],mut dialog)<0 || dialog==0 { return "" }
+    defer release(dialog)
+    let flags=number(dialog,10)
+    if flags<0 || !set_value(dialog,9,flags.to_u64() | 0x02000868) { return "" }
+    Com.title(method(dialog,17),dialog,wide("Elige la carpeta que contiene manifest.json"))
+    if Com.raw_pair(method(dialog,3),dialog,hwnd)<0 { return "" }
+    let folder=read_object(dialog,20)
+    if folder==0 { return "" }
+    defer release(folder)
+    let path:u64=0
+    if Com.item(method(folder,5),folder,0x80058000,mut path)<0 { return "" }
+    unpack(path,32768)
+}
+fn manage(hwnd: u64,mut a: Addons,job: u64,index: u64,rules: u64) needs { Com,std.Unsafe } {
+    if a.busy { return }
+    if job==200 {
+        if a.active {
+            a.active=false
+            a.message="Las pestañas nuevas serán privadas."
+            close_engine(a.engine)
+            a.engine=0
+        } else { open_store(hwnd,mut a,rules) }
+        return
+    }
+    if !a.active || a.engine==0 || job<202 || job>204 { return }
+    let path=""
+    if job==202 {
+        path=choose_addon(hwnd)
+        if path=="" { return }
+        if Com.attr(wide(win_join(path,"manifest.json")))==0xffffffff { a.message="Falta manifest.json en la carpeta."; return }
+        if Com.confirm(hwnd,wide("Esta extensión podría leer o modificar las páginas del perfil y acceder a tus datos. Instálala solo si confías en su origen.\n\n$path\n\n¿Agregar la extensión?"),wide("Khaos · Extensiones"),0x134)!=6 { return }
+    } else {
+        if index>=a.rows.len() { return }
+        if job==204 && Com.confirm(hwnd,wide("¿Quitar ${a.rows[index].name} del perfil de Khaos?"),wide("Extensiones"),0x124)!=6 { return }
+    }
+    let slot=if job==202 { 0 } else { a.rows[index].slot }
+    a.busy=extension_job(a.engine,job,path,slot)
+    a.message=if a.busy { "Actualizando…" } else { "La operación no está disponible." }
+}

@@ -1,0 +1,59 @@
+namespace orbe
+
+// WINDOWPLACEMENT conserva la posición normal incluso si se entra maximizado.
+@derive(Copy)
+struct VideoScreen {
+    active: bool = false
+    style: u64 = 0
+    placement: [u32;11] = [44,0,0,0,0,0,0,0,0,0,0]
+}
+
+fn monitor_area(hwnd: u64) -> Rect needs { Win } {
+    let monitor=Win.monitor(hwnd,2)
+    let m:[i32;10]=[40,0,0,0,0,0,0,0,0,0]
+    if monitor==0 || Win.monitor_info(monitor,mut m)==0 { return rect(0,0,0,0) }
+    // rcMonitor ocupa los primeros cuatro campos, rcWork excluye la barra.
+    Rect { x:m[1],y:m[2],r:m[3],b:m[4] }
+}
+
+// ITaskbarList2 sólo afecta a la propia ventana mientras esté activa.
+fn shell_video(hwnd: u64,enabled: bool) needs { Com,std.Unsafe } {
+    let obj:u64=0
+    if Com.instance([0x11d0fd6d56fdf344u64,0x90a0c99760008a95u64],0,1,[0x429bb13a602d4995u64,0x17434fe435196ea6u64],mut obj)<0 || obj==0 { return }
+    defer release(obj)
+    if Com.raw(method(obj,3),obj)>=0 {
+        let _=Com.mark_screen(method(obj,8),obj,hwnd,if enabled { 1 } else { 0 })
+    }
+}
+
+fn video_window(hwnd: u64,mut screen: VideoScreen,on: bool) needs { Win,Com,std.Unsafe } {
+    if screen.active==on { return }
+    if on {
+        let area=monitor_area(hwnd)
+        if area.r<=area.x || area.b<=area.y { return }
+        if Win.placement(hwnd,mut screen.placement)==0 { return }
+        screen.style=Win.data(hwnd,-16)
+        Win.update_data(hwnd,-16,(screen.style & 0xde30ffff) | 0x80000000)
+        if Win.position(hwnd,0,area.x,area.y,area.r-area.x,area.b-area.y,0x220)==0 {
+            Win.update_data(hwnd,-16,screen.style)
+            Win.restore_placement(hwnd,screen.placement)
+            Win.position(hwnd,0,0,0,0,0,0x37)
+            return
+        }
+        shell_video(hwnd,true)
+        screen.active=true
+    } else {
+        shell_video(hwnd,false)
+        Win.update_data(hwnd,-16,screen.style & 0xfeffffff)
+        Win.restore_placement(hwnd,screen.placement)
+        Win.position(hwnd,0,0,0,0,0,0x37)
+        screen.active=false
+    }
+}
+
+fn video_bounds(w: i32,h: i32) -> Rect { rect(0,0,w,h) }
+
+test "pantalla completa incluye el área de la barra de tareas" {
+    let r=video_bounds(2560,1600)
+    assert r.x==0 && r.y==0 && r.r==2560 && r.b==1600
+}

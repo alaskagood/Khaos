@@ -1,0 +1,835 @@
+namespace orbe
+
+@derive(Copy)
+struct Shell { hwnd: u64, edit: u64, local: u64 }
+
+fn draw(ui: Shell,fonts: Fonts,mut s: Session) -> Frame needs { Com,std.Unsafe, Win } {
+    if Win.minimized(ui.hwnd)!=0 { Win.validate(ui.hwnd,0); return Frame { address:rect(0,0,0,0) } }
+    let fullscreen=s.tabs[s.active].video && s.tabs[s.active].web_ready
+    if fullscreen!=s.screen.active {
+        finish_transition(ui.hwnd,mut s)
+        s.panel=0
+        s.previous_panel=0
+        s.search=Lookup {}
+        s.hot= -1
+        video_window(ui.hwnd,mut s.screen,fullscreen)
+    }
+    let bounds = rect(0,0,0,0)
+    Win.client(ui.hwnd,mut bounds)
+    let dpi=std.num.max(96,Win.dpi(ui.hwnd))
+    if dpi!=s.dpi {
+        let face=font(px(13,dpi),400)
+        Win.send(ui.edit,48,face,1)
+        Win.send(ui.local,48,face,1)
+        if s.input_font!=0 { let _=Win.free(s.input_font) }
+        s.input_font=face
+        s.dpi=dpi
+    }
+    let w = std.num.max(logical(bounds.r,dpi),400)
+    let h = std.num.max(logical(bounds.b,dpi),360)
+    if s.pw!=bounds.r || s.ph!=bounds.b {
+        if s.bitmap!=0 { let _=Win.free(s.bitmap) }
+        s.bitmap=0
+        s.pw=bounds.r
+        s.ph=bounds.b
+    }
+    update_transition(ui.hwnd,mut s)
+    // Reserva el ancho hasta el último cuadro para no redimensionar el motor en cada paso.
+    if s.closing_panel!=0 { s.panel=s.closing_panel }
+    s.maximized=Win.zoomed(ui.hwnd)!=0
+    Win.update_data(ui.hwnd,-21,if s.tabs[s.active].video { 0 } else { s.tabs.len() })
+    clock_activity(ui.hwnd,mut s)
+    place_web(s,w)
+    if fullscreen {
+        Win.show(ui.edit,0)
+        Win.show(ui.local,0)
+        if s.ticking { Win.stop_timer(ui.hwnd,34); s.ticking=false }
+        Win.validate(ui.hwnd,0)
+        return Frame { address:rect(0,0,0,0) }
+    }
+    let screen = Win.dc(ui.hwnd)
+    let dc = Win.canvas(screen)
+    if s.bitmap==0 { s.bitmap=canvas_bitmap(screen,s.pw,s.ph) }
+    let old = Win.select(dc,s.bitmap)
+    Win.map_mode(dc,8)
+    Win.units(dc,96,96,0)
+    Win.pixels(dc,dpi,dpi,0)
+    let i = s.active
+    let loading = covered(s.tabs[i])
+    let view = w-side_width(w,s.panel)
+    if s.background!=0 && (s.background_w!=px(view,dpi) || s.background_h!=s.ph-px(HEADER,dpi) || s.simple || current(s.tabs[i])!=HOME) {
+        Win.free(s.background)
+        s.background=0
+    }
+    if s.background==0 && current(s.tabs[i])==HOME && view>0 && !s.simple {
+        s.background_w=px(view,dpi)
+        s.background_h=std.num.max(1,s.ph-px(HEADER,dpi))
+        let surface_height=s.background_h+2*wave_margin(s.background_h,s.tor,s.motion)
+        s.background=canvas_bitmap(screen,s.background_w,surface_height)
+        if s.background!=0 {
+            let buffer=Win.canvas(screen)
+            let prior=Win.select(buffer,s.background)
+            wallpaper(buffer,s.background_w,surface_height,s.tor)
+            Win.select(buffer,prior)
+            let _=Win.free_dc(buffer)
+        }
+    }
+    let column = std.num.min(std.num.max(300,view-56),830)
+    s.offset = std.num.clamp(s.offset,0,panel_limit(s,h))
+    if view>0 && !loading && s.tabs[i].layout.width != column {
+        let result = layout(dc,fonts,column,s.tabs[i].page)
+        s.tabs[i].layout = result
+    }
+    if view>0 { s.tabs[i].scroll = std.num.min(s.tabs[i].scroll,std.num.max(0,HEADER+(if s.search.open { 54 } else { 0 })+s.tabs[i].layout.height+84-h)) }
+    let home=current(s.tabs[i])==HOME
+    if !home || view==0 { s.center_mode=false }
+    s.editing=Win.focused()==ui.edit && !s.tabs[i].video
+    if !s.editing && home { s.typed=entry(ui) }
+    let animate=home && view>0 && s.motion && !s.simple
+    if s.ticking!=animate {
+        if animate { s.ticking=Win.timer(ui.hwnd,34,40,0)!=0 }
+        else { Win.stop_timer(ui.hwnd,34); s.ticking=false }
+    }
+    let f = paint(dc,fonts,w,h,s,loading)
+    if s.closing_panel!=0 { s.panel=0 }
+    if s.editing {
+        move_input(ui.edit,if s.center_mode { f.center } else { f.address },dpi)
+        let _=Win.show(ui.edit,8)
+    } else { let _=Win.show(ui.edit,0) }
+    if s.search.open {
+        let area = f.field
+        move_input(ui.local,area,dpi)
+        let _ = Win.show(ui.local,8)
+    } else { let _ = Win.show(ui.local,0) }
+    Win.map_mode(dc,1)
+    let only_bar=!loading && s.tabs[i].web_ready && !s.tabs[i].video && s.panel==0 && !s.search.open
+    Win.copy(screen,0,0,s.pw,if only_bar { px(HEADER+entry_offset(s),dpi) } else { s.ph },dc,0,0,0x00cc0020)
+    Win.select(dc,old)
+    Win.free_dc(dc)
+    Win.release(ui.hwnd,screen)
+    Win.validate(ui.hwnd,0)
+    if s.editing { Win.repaint(ui.edit,0,1); let _=Win.update(ui.edit) }
+    if s.search.open { Win.repaint(ui.local,0,1); let _ = Win.update(ui.local) }
+    f
+}
+
+// En cada fotograma se actualiza solo la portada. La barra y el campo nativo
+// conservan su posición, su selección y el parpadeo normal del cursor.
+fn draw_motion(ui: Shell,ft: Fonts,s: Session) needs { Win,std.Unsafe } {
+    if s.bitmap==0 || s.background==0 || s.simple { return }
+    let w=logical(s.pw,s.dpi)
+    let h=logical(s.ph,s.dpi)
+    let view=w-side_width(w,s.panel)
+    if view<=0 || h<=HEADER || current(s.tabs[s.active])!=HOME { return }
+    let screen=Win.dc(ui.hwnd)
+    let dc=Win.canvas(screen)
+    let old=Win.select(dc,s.bitmap)
+    Win.map_mode(dc,8)
+    Win.units(dc,96,96,0)
+    Win.pixels(dc,s.dpi,s.dpi,0)
+    Win.mode(dc,1)
+    let frame=Frame { address:rect(0,0,0,0),hot_id:s.hot,hover:s.fx.hover }
+    landing(dc,mut frame,ft,view,h,s)
+    Win.map_mode(dc,1)
+    let top=px(HEADER,s.dpi)
+    Win.copy(screen,0,top,s.background_w,s.ph-top,dc,0,top,0x00cc0020)
+    Win.select(dc,old)
+    Win.free_dc(dc)
+    let _=Win.release(ui.hwnd,screen)
+}
+
+fn focus(ui: Shell) needs { Win } {
+    Win.show(ui.edit,8)
+    Win.focus(ui.edit)
+    let _ = Win.send(ui.edit,177,0,0xffffffff)
+}
+fn sync_address(ui: Shell,t: Tab) needs { Win } {
+    let url = current(t)
+    Win.set_text(ui.edit,wide(if t.draft!="" { t.draft.clone() } else if url==HOME { "" } else { url.clone() }))
+    if url == HOME || (t.draft!="" && t.draft!=url) { focus(ui) } else { let _ = Win.focus(ui.hwnd) }
+}
+fn entry(ui: Shell) -> str needs { Win } { read_field(ui.edit) }
+fn read_field(field: u64) -> str needs { Win } {
+    let buf = Vec.filled<u16>(8193,0)
+    let n = Win.get_text(field,mut buf,8193)
+    std.utf16.utf16_to_utf8_lossy(buf[0..n.to_u64()])
+}
+
+fn key_action(key: u64,active: u64,count: u64) -> Option<Action> needs { Win } {
+    let ctrl = Win.key(17) < 0
+    let alt = Win.key(18) < 0
+    if ctrl {
+        match key {
+            70 => return .Some(.Find)
+            72 => return .Some(.Panel(TRAIL))
+            66 => return .Some(.Panel(SAVED))
+            187 | 107 => return .Some(.Zoom(10))
+            189 | 109 => return .Some(.Zoom(-10))
+            48 | 96 => return .Some(.Zoom(0))
+            76 => return .Some(.Focus)
+            84 => return .Some(.New)
+            87 => return .Some(.Close(active))
+            68 => return .Some(.Star)
+            82 => return .Some(.Refresh)
+            9 => return .Some(.TabAt((active+1)%count))
+            _ => ()
+        }
+    }
+    if alt && key == 37 { return .Some(.Back) }
+    if alt && key == 39 { return .Some(.Forward) }
+    if alt && key == 36 { return .Some(.Go(HOME)) }
+    if key == 112 { return .Some(.Panel(TIPS)) }
+    if key == 116 { return .Some(.Refresh) }
+    if key == 13 { return .Some(.Submit) }
+    .None
+}
+
+fn execute(ui: Shell,jobs: std.sync.Channel<Job>,mut s: Session,move action: Action) needs { Com,std.Unsafe, Win } {
+    let i = s.active
+    s.message = ""
+    if s.search.open {
+        match action {
+            .Match(_) | .Zoom(_) | .Scroll(_) | .Top | .Focus | .Find => ()
+            _ => { s.search = Lookup {}; let _ = Win.focus(ui.hwnd) }
+        }
+    }
+    match action {
+        .Window(command) => { Win.post(ui.hwnd,0x112,command,0); return }
+        .Tor => {
+            if s.tor { open_panel(mut s,SAFETY) }
+            else { open_tor_window(mut s) }
+            return
+        }
+        .Shield => {
+            if s.tabs[i].engine==0 { s.tabs[i].filtering=!s.tabs[i].filtering; return }
+            s.tabs[i].filtering = !s.tabs[i].filtering
+            // El registro de scripts pertenece a la instancia completa de WebView2.
+            clear_web(mut s.tabs[i])
+        }
+        .Reader => {
+            if s.tor { return }
+            s.tabs[i].reader = !s.tabs[i].reader
+        }
+        .Find => {
+            if s.tabs[i].engine!=0 { s.message = "Pulsa Ctrl + F dentro de la página"; return }
+            if current(s.tabs[i])==HOME { focus(ui); return }
+            s.panel = 0
+            if s.search.open { s.search = Lookup {}; Win.focus(ui.hwnd) }
+            else {
+                s.search = Lookup { open:true }
+                Win.set_text(ui.local,wide(""))
+                Win.show(ui.local,8)
+                Win.focus(ui.local)
+            }
+            return
+        }
+        .Match(back) => {
+            let q = read_field(ui.local)
+            look(mut s.search,s.tabs[i].page,q,back)
+            if s.search.matches.len()>0 {
+                let target = s.search.matches[s.search.index]
+                for row in s.tabs[i].layout.runs {
+                    if row.index==target { s.tabs[i].scroll = std.num.max(0,row.y-45); break }
+                }
+            }
+            Win.focus(ui.local)
+            return
+        }
+        .AddonAction(job,index) => {
+            if !s.tor { manage(ui.hwnd,mut s.addons,job,index,s.rules) }
+            return
+        }
+        .Shelf(id) => {
+            s.tabs[i].shelf=id
+            s.hot= -1
+            Win.focus(ui.hwnd)
+            return
+        }
+        .Style => { s.simple = !s.simple; return }
+        .Panel(id) => { if s.tor && id==EXTENSIONS { return }; Win.focus(ui.hwnd); open_panel(mut s,id); return }
+        .Top => { s.tabs[i].scroll = 0; return }
+        .Scroll(y) => { s.tabs[i].scroll = y; return }
+        .Jump(id) => {
+            if id >= s.tabs[i].history.len() { return }
+            s.tabs[i].pos = id
+        }
+        .Remove(id) => { remove_mark(mut s,id); return }
+        .Zoom(delta) => { set_zoom(mut s,delta); return }
+        .Focus => { s.center_mode=false; focus(ui); return }
+        .Center => { s.center_mode=true; focus(ui); return }
+        .CopyAddress => {
+            let raw=current(s.tabs[i])
+            if raw.len()>8192 { s.message="Dirección demasiado larga"; return }
+            let before=entry(ui)
+            Win.set_text(ui.edit,wide(raw))
+            Win.send(ui.edit,177,0,0xffffffff)
+            Win.send(ui.edit,0x301,0,0)
+            Win.set_text(ui.edit,wide(before))
+            s.message="URL completa copiada"
+            return
+        }
+        .New => {
+            if s.tabs.len()>=8 { s.message = "Máximo de 8 pestañas"; return }
+            s.tabs[i].draft = entry(ui)
+            s.panel = 0
+            add_tab(mut s)
+            sync_address(ui,s.tabs[s.active])
+            return
+        }
+        .Close(id) => {
+            if id!=i { s.tabs[i].draft = entry(ui) }
+            close_engine(s.tabs[id].engine)
+            close_tab(mut s,id)
+            s.offset = 0
+            sync_address(ui,s.tabs[s.active])
+            return
+        }
+        .TabAt(id) => {
+            s.tabs[i].draft = entry(ui)
+            s.active = id
+            s.offset = 0
+            sync_address(ui,s.tabs[id])
+            return
+        }
+        .Star => {
+            let url = current(s.tabs[i])
+            if !url.starts_with("https://") { open_panel(mut s,SAVED); return }
+            favorite(mut s)
+            s.message = if s.marks.contains(url) { "Página guardada en favoritos" } else { "Se quitó de favoritos" }
+            return
+        }
+        .Back => {
+            if s.tabs[i].pos == 0 { return }
+            s.tabs[i].pos -= 1
+        }
+        .Forward => {
+            if s.tabs[i].pos+1 >= s.tabs[i].history.len() { return }
+            s.tabs[i].pos += 1
+        }
+        .Submit => {
+            let raw = entry(ui)
+            if raw.trim().is_empty() { s.message = "Escribe una búsqueda o dirección"; focus(ui); return }
+            let next = address(raw,s.tor,s.tabs[i].reader)
+            if next=="" { s.message = "Dirección inválida o restringida para este modo."; return }
+            visit(mut s.tabs[i],next)
+        }
+        .Go(url) => {
+            if Win.key(17)<0 && url.starts_with("https://") && s.tabs.len()<8 {
+                s.tabs[i].draft = entry(ui)
+                add_tab(mut s)
+                i = s.active
+            }
+            visit(mut s.tabs[i],url)
+        }
+        .Stop => {
+            if working(s.tabs[i]) {
+                stop_loading(mut s.tabs[i])
+                sync_address(ui,s.tabs[i])
+            }
+            return
+        }
+        .Refresh => ()
+    }
+    let url = current(s.tabs[i])
+    s.tabs[i].draft = ""
+    s.panel = 0
+    s.tabs[i].scroll = 0
+    sync_address(ui,s.tabs[i])
+    s.tabs[i].request = 0
+    s.tabs[i].waiting=false
+    s.tabs[i].layout = Layout {}
+    if s.tor && !url.starts_with("orbe:") && (!s.circuit.ready || !allowed(url,true)) {
+        clear_web(mut s.tabs[i])
+        s.tabs[i].waiting=!s.circuit.ready && !s.circuit.failed && allowed(url,true)
+        s.tabs[i].page=if s.tabs[i].waiting { notice("Conectando a Tor","La página se abrirá cuando termine la conexión.") } else { notice("Navegación bloqueada","Revisa la dirección y la conexión Tor. Khaos no intentará una ruta directa.") }
+        return
+    }
+    if (s.tor && !url.starts_with("orbe:")) || (url.starts_with("https://") && !s.tabs[i].reader) {
+        let options=active_options(s.addons,s.tor)
+        start_page(ui.hwnd,mut s.tabs[i],s.rules,url,s.tor,options)
+        return
+    }
+    clear_web(mut s.tabs[i])
+    if !s.tor && url.starts_with("https://") {
+        s.serial += 1
+        s.tabs[i].request = s.serial
+        s.tabs[i].page = Page { title: "Cargando…" }
+        if jobs.try_send(Job { id:s.serial,url:url.clone() }).is_err() {
+            s.tabs[i].request = 0
+            s.tabs[i].page = notice("Cola llena","Espera un momento y pulsa F5 para volver a intentarlo.")
+        }
+    } else {
+        let page = load_page(url,s.marks)
+        s.tabs[i].page = page
+    }
+}
+
+fn run(tor: bool,jobs: std.sync.Channel<Job>,results: std.sync.Channel<Reply>) needs { Com,std.Unsafe,std.sys.Fs, Win, Net, std.tasks.Tasks } {
+    let dpi=std.num.max(96,Win.system_dpi())
+    let width = std.num.min(px(1220,dpi),Win.size(0)-px(32,dpi))
+    let height = std.num.min(px(820,dpi),Win.size(1)-px(74,dpi))
+    let mark_id=window_mark(tor)
+    if !register_ui(mark_id) { return }
+    let hwnd = Win.create(0,wide(WINDOW_CLASS),wide(if tor { "Khaos    /    Modo Tor" } else { "Khaos" }),0x02cf0000,
+        (Win.size(0)-width)/2,(Win.size(1)-height)/3,width,height,0,0,0,0)
+    if hwnd == 0 { return }
+    Win.position(hwnd,0,0,0,0,0,0x37)
+    let edit = Win.create(0,wide("EDIT"),wide(""),0x50000080,0,0,1,1,hwnd,100,0,0)
+    if edit == 0 { return }
+    let local = Win.create(0,wide("EDIT"),wide(""),0x40000080,0,0,1,1,hwnd,101,0,0)
+    if local==0 { return }
+    let ui = Shell { hwnd: hwnd,edit: edit,local:local }
+    let dark: u32 = 1
+    Win.dark(hwnd,20,mut dark,4)
+    let caption=rgb(0x0b0b10)
+    Win.dark(hwnd,35,mut caption,4)
+    Win.cue(edit,0x1501,1,wide(if tor { "Buscar o abrir un sitio .onion" } else { "Buscar en DuckDuckGo o escribir una dirección" }))
+    Win.timer(hwnd,33,300,0)
+    let ft = fonts(tor)
+    Win.send(edit,48,ft.text,1)
+    Win.send(edit,197,8192,0)
+    Win.send(local,48,ft.body,1)
+    Win.send(local,197,120,0)
+    let icon=Win.sized_icon(Win.module(0),mark_id,1,px(32,dpi),px(32,dpi),0x8000)
+    let small=Win.sized_icon(Win.module(0),mark_id,1,px(16,dpi),px(16,dpi),0x8000)
+    if icon != 0 {
+        Win.send(hwnd,128,0,if small==0 { icon } else { small })
+        let _ = Win.send(hwnd,128,1,icon)
+    }
+    scope {
+        let network = fork { worker(hwnd,jobs,results) }
+        events(tor,ui,mut ft,jobs,results)
+        jobs.close()
+        results.close()
+        std.tasks.Task.join_ok(move network)
+    }
+}
+
+fn events(tor: bool,ui: Shell,mut ft: Fonts,jobs: std.sync.Channel<Job>,results: std.sync.Channel<Reply>) needs { Com,std.Unsafe,std.sys.Fs, Win } {
+    let hwnd = ui.hwnd
+    let edit = ui.edit
+    let s = Session { tor:tor,rules:load_domains() }
+    let effects:i32=1
+    Win.animations(0x1042,0,mut effects,0)
+    s.motion=effects!=0
+    if tor { s.circuit=connect_tor() }
+    if s.motion {
+        Win.update_data(hwnd,-20,Win.data(hwnd,-20) | 0x80000)
+        s.entering=Win.opacity(hwnd,0,30,2)!=0
+        if !s.entering { Win.update_data(hwnd,-20,Win.data(hwnd,-20) & 0xfff7ffff); () }
+    }
+    Win.show(hwnd,5)
+    add_tab(mut s)
+    let f = draw(ui,ft,mut s)
+    focus(ui)
+    let msg = Msg {}
+    let last_motion=Com.ticks()
+    let pressed:u64=0
+    let clear_at:u64=0
+    while Win.valid(hwnd) != 0 && Win.get(mut msg,0,0,0) > 0 {
+        let m = msg.code
+        if (m==0x100 || m==0x104) && msg.key==115 && Win.key(18)<0 {
+            Win.send(hwnd,16,0,0)
+            break
+        }
+        if m==0x8003 && msg.hwnd==hwnd {
+            if (Win.focused()==edit)!=s.editing { f=draw(ui,ft,mut s) }
+            continue
+        }
+        if m==0x113 && msg.hwnd==hwnd && msg.key==36 {
+            if !s.fx.ticking { continue }
+            let hovering=s.fx.hover_start!=0
+            clock_activity(hwnd,mut s)
+            if Win.minimized(hwnd)!=0 || s.transition<1000 || s.screen.active { continue }
+            if Win.foreground()!=hwnd { continue }
+            if hovering && s.hot>=0 && s.hot<f.toolbar_at {
+                if !hover_draw(ui,ft,s,f,s.hot) { f=draw(ui,ft,mut s) }
+            }
+            if !hovering || s.hot>=f.toolbar_at || working(s.tabs[s.active]) {
+                draw_activity(ui,ft,s,f)
+            }
+            continue
+        }
+        if m==0x113 && msg.hwnd==hwnd && msg.key==35 {
+            if Win.minimized(hwnd)!=0 { finish_transition(hwnd,mut s) }
+            else if s.transition<1000 { f=draw(ui,ft,mut s) }
+            continue
+        }
+        if m==0x113 && msg.hwnd==hwnd && msg.key==34 {
+            if s.ticking && s.transition==1000 && Win.minimized(hwnd)==0 && Win.foreground()==hwnd {
+                let now=Com.ticks()
+                s.moment+=std.num.min(now-last_motion,80)
+                last_motion=now
+                draw_motion(ui,ft,s)
+            }
+            continue
+        }
+        if m==0x113 && msg.hwnd==hwnd && msg.key==33 {
+            let r=rect(0,0,0,0)
+            Win.client(hwnd,mut r)
+            let redraw=r.r!=s.pw || r.b!=s.ph || Win.dpi(hwnd)!=s.dpi
+            if Win.minimized(hwnd)==0 && !s.ticking && current(s.tabs[s.active])==HOME && local_clock()!=s.minute { s.minute=local_clock(); redraw=true }
+            if s.message!="" {
+                if clear_at==0 { clear_at=Com.ticks()+3500 }
+                if Com.ticks()>=clear_at { s.message=""; clear_at=0; redraw=true }
+            } else { clear_at=0 }
+            if tor && !s.circuit.failed {
+                let pct=s.circuit.progress.clone()
+                let ready=s.circuit.ready
+                poll_tor(hwnd,mut s.circuit)
+                if !ready && s.circuit.ready {
+                    for j in 0..s.tabs.len() {
+                        if s.tabs[j].waiting {
+                            let url=current(s.tabs[j])
+                            s.tabs[j].waiting=false
+                            if allowed(url,true) { start_page(hwnd,mut s.tabs[j],s.rules,url,true) }
+                        }
+                    }
+                }
+                if s.circuit.failed {
+                    for j in 0..s.tabs.len() {
+                        if s.tabs[j].engine!=0 || s.tabs[j].waiting {
+                            s.tabs[j].waiting=false
+                            clear_web(mut s.tabs[j])
+                            s.tabs[j].page=notice("Tor desconectado","Se cerró la conexión. Vuelve a abrir el modo Tor.")
+                            s.tabs[j].layout=Layout {}
+                        }
+                    }
+                    redraw=true
+                }
+                if pct!=s.circuit.progress || ready!=s.circuit.ready { redraw=true }
+            }
+            for j in 0..s.tabs.len() {
+                let ctx=s.tabs[j].engine
+                if ctx!=0 && s.tabs[j].blocked!=peek(ctx,BLOCKS) {
+                    s.tabs[j].blocked=peek(ctx,BLOCKS)
+                    if j==s.active { redraw=true }
+                }
+            }
+            if redraw && r.r>0 && r.b>0 { f=draw(ui,ft,mut s) }
+            continue
+        }
+        if m == 0x8002 {
+            if !tor { refresh_store(mut s.addons) }
+            let mut_action = web_update(ui,mut s)
+            if mut_action is .Some(next) { execute(ui,jobs,mut s,next) }
+            f = draw(ui,ft,mut s)
+            continue
+        }
+        if m == 0x8001 {
+            if results.try_recv() is .Ok(reply) { finish(mut s,reply) }
+            f = draw(ui,ft,mut s)
+            continue
+        }
+        let action: Option<Action> = .None
+        let scroll: i32 = 0
+        if m == 15 && msg.hwnd == hwnd {
+            f = draw(ui,ft,mut s)
+            continue
+        }
+        if msg.hwnd!=hwnd && msg.hwnd!=edit && msg.hwnd!=ui.local {
+            Win.translate(msg)
+            Win.dispatch(msg)
+            continue
+        }
+        if m == 0x20a {
+            let upwards = (msg.key & 0x80000000) == 0
+            let step: i32 = if upwards { -114 } else { 114 }
+            if Win.key(17)<0 { action = .Some(.Zoom(if upwards { 10 } else { -10 })) }
+            else if s.panel!=0 && panel_wheel(hwnd,msg.x,msg.y,s.panel) {
+                s.offset += step
+                s.hot = -1
+                f = draw(ui,ft,mut s)
+                continue
+            } else { scroll = step }
+        }
+        if m==0x202 && pressed!=0 {
+            let expected=pressed
+            pressed=0
+            Win.release_capture()
+            let x=logical(signed_coord(msg.data),s.dpi)
+            let y=logical(signed_coord(msg.data>>16),s.dpi)
+            if msg.hwnd==hwnd {
+                if at(f,x,y) is .Some(index) {
+                    if f.hits[index].action is .Window(command) {
+                        if command==expected { execute(ui,jobs,mut s,.Window(command)) }
+                    }
+                }
+            }
+            continue
+        }
+        if m==0x205 && msg.hwnd==hwnd {
+            let x=logical((msg.data & 65535).to_i32(),s.dpi)
+            let y=logical(((msg.data>>16) & 65535).to_i32(),s.dpi)
+            if at(f,x,y) is .Some(index) {
+                match f.hits[index].action {
+                    .Focus | .Center => {
+                        s.center_mode=f.hits[index].action is .Center
+                        focus(ui)
+                        f=draw(ui,ft,mut s)
+                        let coords=(msg.y & 65535).to_u64()*65536+(msg.x & 65535).to_u64()
+                        let _=Win.send(edit,0x7b,edit,coords)
+                    }
+                    _ => ()
+                }
+            }
+            continue
+        }
+        if (m == 0x201 || m == 0x200 || m == 0x203) && msg.hwnd == hwnd {
+            let x = logical((msg.data & 65535).to_i32(),s.dpi)
+            let y = logical(((msg.data >> 16) & 65535).to_i32(),s.dpi)
+            let hovered = at(f,x,y)
+            if m == 0x200 && !((msg.key & 1) != 0 && on_bar(f,x,y)) {
+                let id = if hovered is .Some(index) { index.to_i32() } else { -1 }
+                if id != s.hot {
+                    let previous=s.hot
+                    s.hot=id
+                    s.fx.hover_start=if id>=0 && s.motion { Com.ticks() } else { 0 }
+                    clock_activity(hwnd,mut s)
+                    if !hover_draw(ui,ft,s,f,previous) { f=draw(ui,ft,mut s) }
+                }
+                Win.set_cursor(Win.cursor(0,if id>=0 { 32649 } else { 32512 }))
+                continue
+            }
+            if hovered is .Some(idx) {
+                if f.hits[idx].action is .Window(command) {
+                    pressed=command
+                    Win.capture(hwnd)
+                    continue
+                }
+                if s.motion && y>=35 && y<HEADER {
+                    let a=f.hits[idx].area
+                    if a.r-a.x<=90 {
+                        s.fx.ripple_start=Com.ticks()
+                        s.fx.ripple_x=(a.x+a.r)/2
+                        s.fx.ripple_y=52
+                    }
+                }
+                if f.hits[idx].action is .Scroll(limit) {
+                    let bounds = rect(0,0,0,0)
+                    Win.client(hwnd,mut bounds)
+                    let start: i32 = HEADER+(if s.search.open { 56 } else { 2 })
+                    let pos = std.num.clamp(y-start,0,std.num.max(logical(bounds.b,s.dpi)-start-3,1))
+                    action = .Some(.Scroll((pos.to_i64()*limit.to_i64()/std.num.max(logical(bounds.b,s.dpi)-start-3,1).to_i64()).to_i32()))
+                } else {
+                    let item = f.hits.try_remove(idx)
+                    if item is .Some(found) { action = .Some(found.action) }
+                }
+            } else { let _ = Win.focus(hwnd) }
+        }
+        if m == 0x100 || m == 0x104 {
+            let k = msg.key
+            if k == 27 {
+                if s.search.open { s.search = Lookup {}; let _ = Win.focus(ui.hwnd) }
+                else if s.panel!=0 { s.panel=0 }
+                else if msg.hwnd==hwnd && working(s.tabs[s.active]) { execute(ui,jobs,mut s,.Stop) }
+                else { s.tabs[s.active].draft=""; sync_address(ui,s.tabs[s.active]) }
+                s.hot = -1
+                f = draw(ui,ft,mut s)
+                continue
+            }
+            if k==86 && Win.key(17)<0 && msg.hwnd==hwnd && current(s.tabs[s.active])==HOME { focus(ui); Win.send(edit,0x302,0,0); f=draw(ui,ft,mut s); continue }
+            if k == 65 && Win.key(17)<0 { if msg.hwnd==ui.local { Win.send(ui.local,177,0,0xffffffff) } else { focus(ui); 0u64 }; continue }
+            if k == 33 { scroll = -475 }
+            if k == 34 { scroll = 475 }
+            if msg.hwnd != edit {
+                if k == 38 { scroll = -66 }
+                if k == 40 { scroll = 66 }
+                if k == 36 && Win.key(18)>=0 { scroll = -10000000 }
+                if k == 35 { scroll = 10000000 }
+            }
+            action = key_action(k,s.active,s.tabs.len())
+            if s.search.open && ((msg.hwnd==ui.local && k==13) || k==114) { action = .Some(.Match(Win.key(16)<0)) }
+        }
+        if action is .Some(act) {
+            clear_at=0
+            s.hot = -1
+            execute(ui,jobs,mut s,act)
+            resize_text(mut ft,s.zoom)
+            f = draw(ui,ft,mut s)
+            continue
+        }
+        if scroll != 0 {
+            s.hot = -1
+            let i = s.active
+            s.tabs[i].scroll = std.num.clamp(s.tabs[i].scroll+scroll,0,f.limit)
+            f = draw(ui,ft,mut s)
+            continue
+        }
+        Win.translate(msg)
+        let _ = Win.dispatch(msg)
+    }
+    if ft.mark!=0 { let _=Com.dispose(ft.mark) }
+    unload_marks(ft.brands)
+    for tab in s.tabs { close_engine(tab.engine) }
+    if s.bitmap!=0 { let _=Win.free(s.bitmap) }
+    if s.input_font!=0 { let _=Win.free(s.input_font) }
+    if s.background!=0 { let _=Win.free(s.background) }
+    close_engine(s.circuit.check)
+    close_engine(s.addons.engine)
+    if s.circuit.handle!=0 { let _=Com.close(s.circuit.handle) }
+    if s.rules!=0 { let _ = std.hot.try_box_drop<DomainIndex>(s.rules) }
+}
+
+pub fn main() needs { std.sys.Fs,std.sys.Env } {
+    provide { std.Unsafe } {
+    provide { Win, Net, Com, std.tasks.PoolTasks } {
+        Win.awareness(-4)
+        let graphics:u64=0
+        let setup:[u64;3]=[1,0,0]
+        let started=Win.plus(mut graphics,setup,0)==0
+        load_typefaces()
+        let args=std.os.args()
+        let initialized = Com.init(0,2)>=0
+        let jobs = std.sync.Channel.new<Job>(8)
+        let results = std.sync.Channel.new<Reply>(8)
+        run(args.contains("--tor"),jobs,results)
+        std.sync.Channel.release(move jobs)
+        std.sync.Channel.release(move results)
+        if started { Win.plus_end(graphics) }
+        if initialized { Com.done() }
+    }
+    }
+}
+
+
+fn panel_wheel(hwnd: u64,x: i32,y: i32,id: u8) -> bool needs { Win } {
+    let point = Size { w:x,h:y }
+    Win.local_point(hwnd,mut point)
+    let bounds = rect(0,0,0,0)
+    Win.client(hwnd,mut bounds)
+    let dpi=std.num.max(96,Win.dpi(hwnd))
+    point.w>=bounds.r-px(side_width(logical(bounds.r,dpi),id),dpi)
+}
+fn on_bar(f: Frame,x: i32,y: i32) -> bool {
+    if at(f,x,y) is .Some(i) { if f.hits[i].action is .Scroll(_) { return true } }
+    false
+}
+fn resize_text(mut ft: Fonts,zoom: i32) needs { Win } {
+    if ft.size == zoom { return }
+    Win.free(ft.heading)
+    Win.free(ft.body_text)
+    Win.free(ft.subhead)
+    ft.size = zoom
+    ft.heading = font(30*zoom/100,650)
+    ft.body_text = font(19*zoom/100,400)
+    ft.subhead = font(21*zoom/100,600)
+}
+
+
+fn eased(elapsed: u64) -> i32 {
+    if elapsed>=360 { return 1000 }
+    let t=elapsed.to_i32()*1000/360
+    t*t*(3000-2*t)/1000000
+}
+fn finish_transition(hwnd: u64,mut s: Session) needs { Win } {
+    Win.stop_timer(hwnd,35)
+    s.transition=1000
+    s.tab_motion=false
+    s.reveal=false
+    s.shelf_motion=false
+    s.panel_motion=false
+    s.closing_panel=0
+    if s.entering {
+        Win.opacity(hwnd,0,255,2)
+        Win.update_data(hwnd,-20,Win.data(hwnd,-20) & 0xfff7ffff)
+        s.entering=false
+    }
+}
+fn update_transition(hwnd: u64,mut s: Session) needs { Com,Win } {
+    let change=s.previous_active!=s.active || s.previous_count!=s.tabs.len()
+    let panel=s.previous_panel!=s.panel
+    let home=current(s.tabs[s.active])==HOME
+    let arrived=home && !s.was_home
+    s.was_home=home
+    let shelf=s.tabs[s.active].shelf
+    let shelf_changed=home && shelf!=s.previous_shelf && !change && !arrived
+    let reveal=s.tabs[s.active].content && (s.was_covered || change) && !s.screen.active
+    s.was_covered=covered(s.tabs[s.active])
+    if change || panel || arrived || shelf_changed || reveal {
+        s.shelf_origin=s.previous_shelf
+        s.previous_shelf=shelf
+        s.tab_origin=s.previous_active.to_i32()
+        s.closing_panel=if s.motion && panel && s.panel==0 && !change && !arrived && !s.search.open { s.previous_panel } else { 0 }
+        s.previous_active=s.active
+        s.previous_count=s.tabs.len()
+        s.previous_panel=s.panel
+        if s.motion {
+            s.tab_motion=change || arrived
+            s.reveal=reveal
+            s.shelf_motion=shelf_changed
+            s.panel_motion=panel && (s.panel!=0 || s.closing_panel!=0)
+            s.transition_start=Com.ticks()
+            s.transition=0
+            if Win.timer(hwnd,35,16,0)==0 { finish_transition(hwnd,mut s) }
+        }
+    }
+    if s.transition>=1000 { return }
+    s.transition=eased(Com.ticks()-s.transition_start)
+    if s.transition>=1000 { finish_transition(hwnd,mut s); return }
+    if s.entering { let _=Win.opacity(hwnd,0,(30+225*s.transition/1000).to_u8(),2) }
+}
+
+test "transición breve, continua y con final estable" {
+    assert eased(0)==0 && eased(180)==500 && eased(360)==1000 && eased(99999)==1000
+    for t in 1..361u64 { assert eased(t)>=eased(t-1) }
+}
+
+// Los cambios de puntero no cambian el diseño ni el foco. Actualizar sólo
+// los controles afectados sin reposicionar el motor o el campo nativo.
+fn hover_damage(f: Frame,prev: i32,next: i32,w: i32,h: i32) -> Rect {
+    let area=Rect { x:w,y:h,r:0,b:0 }
+    for index in [prev,next] {
+        if index<0 || index.to_u64()>=f.hits.len() { continue }
+        let a=f.hits[index.to_u64()].area
+        if a.y<HEADER { return rect(0,0,w,h) }
+        area.x=std.num.min(area.x,a.x-6)
+        area.y=std.num.min(area.y,a.y-6)
+        area.r=std.num.max(area.r,a.r+6)
+        area.b=std.num.max(area.b,a.b+6)
+    }
+    Rect { x:std.num.max(0,area.x),y:std.num.max(HEADER,area.y),r:std.num.min(w,area.r),b:std.num.min(h,area.b) }
+}
+
+fn hover_draw(ui: Shell,ft: Fonts,s: Session,f: Frame,previous: i32) -> bool needs { Win,std.Unsafe } {
+    if s.transition!=1000 || s.bitmap==0 || s.tabs[s.active].video || Win.minimized(ui.hwnd)!=0 { return false }
+    let header=(previous<0 || previous>=f.toolbar_at) && (s.hot<0 || s.hot>=f.toolbar_at)
+    let home=current(s.tabs[s.active])==HOME
+    if !header && (!home || s.panel!=0 || s.search.open) { return false }
+    let w=logical(s.pw,s.dpi)
+    let h=logical(s.ph,s.dpi)
+    let area=if header { rect(0,0,w,HEADER) } else { hover_damage(f,previous,s.hot,w,h) }
+    if area.r<=area.x || area.b<=area.y || area.b-area.y==h { return false }
+    let screen=Win.dc(ui.hwnd)
+    let dc=Win.canvas(screen)
+    let old=Win.select(dc,s.bitmap)
+    Win.map_mode(dc,8)
+    Win.units(dc,96,96,0)
+    Win.pixels(dc,s.dpi,s.dpi,0)
+    Win.mode(dc,1)
+    Win.clip(dc,area.x,area.y,area.r,area.b)
+    let part=Frame { address:rect(0,0,0,0),hot_id:s.hot,hover:s.fx.hover,damage:area }
+    if header {
+        if s.hot>=0 { part.hot_id=s.hot-f.toolbar_at }
+        chrome(dc,mut part,ft,s,w,home)
+    } else {
+        if s.background==0 { box(dc,area,NIGHT) }
+        landing(dc,mut part,ft,w,h,s)
+    }
+    Win.map_mode(dc,1)
+    let x=px(area.x,s.dpi)
+    let y=px(area.y,s.dpi)
+    Win.copy(screen,x,y,px(area.r,s.dpi)-x,px(area.b,s.dpi)-y,dc,x,y,0x00cc0020)
+    Win.select(dc,old)
+    Win.free_dc(dc)
+    Win.release(ui.hwnd,screen)
+    true
+}
+
+test "el repintado del puntero incluye el control nuevo y el anterior" {
+    let f=Frame { address:rect(0,0,0,0) }
+    hit(mut f,rect(150,300,64,80),.Style)
+    hit(mut f,rect(300,300,64,80),.Center)
+    let a=hover_damage(f,0,1,1200,900)
+    assert a.x==144 && a.y==294 && a.r==370 && a.b==386
+}

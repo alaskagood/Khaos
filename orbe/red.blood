@@ -1,0 +1,108 @@
+namespace orbe
+
+shareable extern service Net {
+    fn ticks() -> u64 = "GetTickCount64"
+    fn wake(hwnd: u64,code: u32,a: u64,b: u64) -> i32 = "PostMessageW"
+    fn open(@ptr agent: [u16], mode: u32, proxy: u64, bypass: u64, flags: u32) -> u64 = "WinHttpOpen"
+    fn connect(session: u64, @ptr host: [u16], port: u16, reserved: u32) -> u64 = "WinHttpConnect"
+    fn request(conn: u64, method: u64, @ptr path: [u16], version: u64, referer: u64, accepts: u64, flags: u32) -> u64 = "WinHttpOpenRequest"
+    fn set_opt(req: u64, id: u32, mut value: u32, size: u32) -> i32 = "WinHttpSetOption"
+    fn timeouts(session: u64, dns: i32, connect: i32, send: i32, read: i32) -> i32 = "WinHttpSetTimeouts"
+    fn send(req: u64, headers: u64, len: u32, data: u64, count: u32, total: u32, ctx: u64) -> i32 = "WinHttpSendRequest"
+    fn receive(req: u64, reserved: u64) -> i32 = "WinHttpReceiveResponse"
+    fn headers(req: u64, info: u32, name: u64, @ptr mut data: [u16], mut size: u32, index: u64) -> i32 = "WinHttpQueryHeaders"
+    fn read(req: u64, @ptr mut buf: [u8], len: u32, mut n: u32) -> i32 = "WinHttpReadData"
+    fn close(h: u64) -> i32 = "WinHttpCloseHandle"
+}
+
+fn wide(s: str) -> Vec<u16> {
+    let w = std.utf16.utf8_to_utf16(s)
+    w.push(0)
+    w
+}
+
+fn header(req: u64, id: u32) -> str needs { Net } {
+    let buf = Vec.filled<u16>(4096,0)
+    let size: u32 = 8192
+    if Net.headers(req,id,0,mut buf,mut size,0) == 0 || size > 8192 { return "" }
+    std.utf16.utf16_to_utf8_lossy(buf[0..(size.to_u64()/2)])
+}
+
+fn notice(title: str, msg: str) -> Page {
+    Page { title: title.clone(), blocks: [
+        Block { text: title.clone(), level: 1 },
+        Block { text: msg.clone() }
+    ] }
+}
+
+fn failed() -> Page {
+    notice("No se pudo conectar","Comprueba la dirección y tu conexión. Khaos exige HTTPS y no omite errores de certificado.")
+}
+
+fn fetch(address: str) -> Page needs { Net } {
+    if address.is_empty() || clean_url(address) != address {
+        return notice("Destino bloqueado","Usa un dominio público con HTTPS. El lector de texto usa conexión directa.")
+    }
+    let url = std.url.parse(address) catch { std.Malformed { .. } => { return failed() } }
+    let session = Net.open(wide("Khaos/0.11"),1,0,0,0)
+    if session == 0 { return failed() }
+    defer Net.close(session)
+    if Net.timeouts(session,3500,4500,4500,5500) == 0 { return failed() }
+    let conn = Net.connect(session,wide(url.host),443,0)
+    if conn == 0 { return failed() }
+    defer Net.close(conn)
+    let path = url.path.clone()
+    if url.query is .Some(q) { path.push("?$q") }
+    let req = Net.request(conn,0,wide(path),0,0,0,0x00800000)
+    if req == 0 { return failed() }
+    defer Net.close(req)
+    // WINHTTP_OPTION_DISABLE_FEATURE = cookies | redirects | authentication.
+    let mask: u32 = 7
+    if Net.set_opt(req,63,mut mask,4) == 0 { return failed() }
+    if Net.send(req,0,0,0,0,0,0) == 0 || Net.receive(req,0) == 0 { return failed() }
+    let status = header(req,19)
+    if status.starts_with("3") {
+        let next = follow(address,header(req,33))
+        let page = notice("Redirección","El sitio quiere llevarte a otra dirección. Revisa el destino antes de continuar.")
+        if next == "" { return notice("Redirección bloqueada","El destino no cumple las reglas de Khaos.") }
+        page.blocks.push(Block { text: next.clone(), href: next.clone() })
+        return page
+    }
+    if !status.starts_with("2") { return notice("Respuesta HTTP $status","El servidor no entregó una página para leer.") }
+    let mime = std.text.ascii_lower_str(header(req,1)).split(";")[0].trim()
+    if mime != "text/html" && mime != "text/plain" && mime != "application/xhtml+xml" {
+        return notice("Formato no compatible","Khaos lee HTML y texto plano en UTF-8.")
+    }
+    let body = std.bytes.Bytes.new()
+    let buf = Vec.filled<u8>(16384,0)
+    let start = Net.ticks()
+    loop {
+        let n: u32 = 0
+        if Net.read(req,mut buf,16384,mut n) == 0 { return failed() }
+        if n == 0 { break }
+        if body.len() + n.to_u64() > 2097152 || Net.ticks() - start > 12000 {
+            return notice("Lectura detenida","El documento superó 2 MiB o tardó demasiado.")
+        }
+        body.push_bytes(buf[0..n.to_u64()])
+    }
+    let html = body.to_str() catch { std.Malformed { .. } => { return notice("Texto incompatible","La página no usa UTF-8.") } }
+    if mime == "text/plain" { return notice(url.host,html[0..html.floor_char_boundary(std.num.min(16000,html.len()))].clone()) }
+    let page = parse_html(address,html)
+    if page.title.is_empty() { page.title = url.host.clone() }
+    if page.blocks.is_empty() { return notice("Sin texto legible","Esta página podría necesitar JavaScript. Khaos no lo ejecuta.") }
+    page
+}
+
+
+struct Job { id: u64, url: str }
+struct Reply { id: u64, page: Page }
+
+fn worker(hwnd: u64,jobs: std.sync.Channel<Job>,results: std.sync.Channel<Reply>) needs { Net } {
+    loop {
+        let job = jobs.recv() catch { std.sync.ChannelClosed => { break } }
+        if jobs.is_closed() { break }
+        let page = fetch(job.url)
+        if results.send(Reply { id:job.id, page:page }).is_err() { break }
+        if Net.wake(hwnd,0x8001,0,0) == 0 { break }
+    }
+}

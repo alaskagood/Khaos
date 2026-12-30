@@ -1,0 +1,13 @@
+.tools/
+*.exe
+!red/tor.exe
+*.log
+*.obj
+*.o
+*.bmp
+*.zip
+Fuente.bgra
+Emblema*.bgra
+dist/
+Khaos-demo.mp4
+SHA256SUMS.txt

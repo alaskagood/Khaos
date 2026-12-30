@@ -1,0 +1,188 @@
+namespace orbe
+
+// El reloj de actividad funciona aunque la portada no esté visible.
+@derive(Copy)
+struct Effects {
+    ticking: bool = false
+    time: u64 = 0
+    ripple_start: u64 = 0
+    ripple_x: i32 = 0
+    ripple_y: i32 = 0
+    hover_start: u64 = 0
+    hover: i32 = 1000
+}
+
+fn covered(t: Tab) -> bool {
+    !t.video && (t.waiting || t.request!=0 || (t.engine!=0 && !t.content))
+}
+fn working(t: Tab) -> bool { covered(t) || t.busy }
+
+fn entry_offset(s: Session) -> i32 {
+    if !s.reveal || s.tabs[s.active].video || s.transition>=1000 { return 0 }
+    let k=1000-s.transition
+    28*k*k/1000000
+}
+
+fn mix_ink(a: u32,b: u32,k: i32) -> u32 {
+    let v=std.num.clamp(k,0,1000).to_u32()
+    let u=1000-v
+    (((a>>16)*u+(b>>16)*v)/1000<<16) |
+    ((((a>>8)&255)*u+((b>>8)&255)*v)/1000<<8) |
+    (((a&255)*u+(b&255)*v)/1000)
+}
+
+// Trazos en coordenadas físicas, también con escala de Windows fraccionaria.
+fn stroke_path(dc: u64,area: Rect,color: u32,width: i32,angle: i32,extent: i32) needs { Win } {
+    let r=area
+    let sample=rect(0,0,10,10)
+    if Win.physical(dc,mut r,2)==0 || Win.physical(dc,mut sample,2)==0 { return }
+    let save=Win.save(dc)
+    if save==0 { return }
+    defer Win.restore(dc,save)
+    Win.map_mode(dc,1)
+    let g:u64=0
+    if Win.graphics(dc,mut g)!=0 { return }
+    defer Win.free_graphics(g)
+    Win.smooth(g,4)
+    let pen:u64=0
+    if Win.stroke(0xff000000|color,(width*(sample.r-sample.x)).to_f32()/10.0,2,mut pen)!=0 { return }
+    defer Win.drop_stroke(pen)
+    if extent==0 { let _=Win.segment(g,pen,r.x,r.y,r.r,r.b) }
+    else { let _=Win.sweep(g,pen,r.x,r.y,r.r-r.x,r.b-r.y,angle.to_f32(),extent.to_f32()) }
+}
+fn ring(dc: u64,cx: i32,cy: i32,r: i32,color: u32,angle: i32,extent: i32,weight: i32=1) needs { Win } {
+    stroke_path(dc,rect(cx-r,cy-r,r*2,r*2),color,weight,angle,extent)
+}
+fn spinner(dc: u64,x: i32,y: i32,color: u32,time: u64) needs { Win } {
+    ring(dc,x,y,6,0x484550,0,360)
+    ring(dc,x,y,6,color,(time%850).to_i32()*360/850,122,2)
+}
+
+fn loading_art(dc: u64,ft: Fonts,s: Session,w: i32,h: i32) needs { Win } {
+    let x=w/2
+    let y=HEADER+(h-HEADER)/2-27
+    let angle=(s.fx.time%1600).to_i32()*360/1600
+    let base=if s.tor { 0x2f1e4e } else { 0x421622 }
+    let color=accent(s)
+    for j in 0..6i32 {
+        let r=64-6*j
+        box(dc,rect(x-r,y-r,r*2,r*2),mix_ink(NIGHT,base,55+j*78),r)
+    }
+    ring(dc,x,y,44,base,0,360)
+    ring(dc,x,y,44,color,angle,96,2)
+    ring(dc,x,y,44,color,angle+162,12,2)
+    ring(dc,x,y,53,mix_ink(base,color,520),-angle-30,76)
+    let d=46+(3.0*std.f64.sin(angle.to_f64()*0.01745329)).to_i32()
+    emblem(dc,ft.mark,x-d/2,y-d/2,d)
+    let t=s.tabs[s.active]
+    label(dc,rect(10,y+72,w-20,26),domain(current(t)),ft.bold,SNOW,true)
+    let status=if t.waiting { "Conectando a Tor…" } else if t.engine!=0 && !t.web_ready { "Iniciando la vista web…" } else { "Cargando página…" }
+    label(dc,rect(10,y+98,w-20,20),status,ft.small,MUTED,true)
+}
+
+// Haz indeterminado. No asigna porcentajes ficticios a una descarga.
+fn beam(dc: u64,w: i32,color: u32,time: u64) needs { Win } {
+    let len=std.num.max(90,w/4)
+    let pos=(time%1360).to_i32()*(w+len)/1360-len
+    let base=mix_ink(NIGHT,color,240)
+    box(dc,rect(0,HEADER-3,w,3),base)
+    for i in 0..24i32 {
+        let a=std.num.max(0,pos+i*len/24)
+        let b=std.num.min(w,pos+(i+1)*len/24)
+        if b>a { box(dc,rect(a,HEADER-3,b-a,3),mix_ink(base,color,i*43)) }
+    }
+}
+
+fn open_tor_window(mut s: Session) needs { Win,Com } {
+    let existing=Win.find_window(wide(WINDOW_CLASS),wide("Khaos    /    Modo Tor"))
+    if existing!=0 { Win.show(existing,9); let _=Win.activate(existing) }
+    else if !open_private() { s.message="No se pudo abrir la ventana Tor" }
+}
+fn tor_switch(dc: u64,mut f: Frame,ft: Fonts,s: Session,a: Rect,widebar: bool) needs { Win } {
+    if hot(f) || s.tor { box(dc,a,if hot(f) { 0x332346 } else { 0x241b32 },8) }
+    if s.tor && !s.circuit.ready && !s.circuit.failed { spinner(dc,a.x+16,16,VIOLET,s.fx.time) }
+    else { site_icon(dc,ft.brands.bitmap[7],a.x+8,8,17) }
+    if widebar { label(dc,rect(a.x+25,4,103,25),if s.tor { tor_status(s.circuit) } else { "Ventana Tor" },ft.medium,if s.tor { VIOLET } else { SNOW },true) }
+    hit(mut f,a,.Tor)
+}
+
+test "la vista inicial espera contenido y las siguientes cargas mantienen la página" {
+    let t=Tab { engine:1,web_ready:true,busy:true }
+    assert covered(t) && working(t)
+    t.content=true
+    assert !covered(t) && working(t)
+    t.busy=false
+    assert !working(t)
+    assert covered(Tab { waiting:true }) && covered(Tab { request:4 })
+    assert !covered(Tab {})
+}
+
+fn clock_activity(hwnd: u64,mut s: Session) needs { Win,Com } {
+    let now=Com.ticks()
+    if s.motion { s.fx.time=now }
+    if s.fx.hover_start!=0 && (s.hot<0 || now-s.fx.hover_start>=160) { s.fx.hover_start=0 }
+    s.fx.hover=if s.fx.hover_start!=0 { eased((now-s.fx.hover_start)*9/4) } else { 1000 }
+    if s.fx.ripple_start!=0 && now-s.fx.ripple_start>=270 { s.fx.ripple_start=0 }
+    let need=s.fx.ripple_start!=0 || (s.motion && !s.screen.active &&
+        (s.fx.hover_start!=0 || working(s.tabs[s.active]) || (s.tor && !s.circuit.ready && !s.circuit.failed)))
+    if need==s.fx.ticking { return }
+    if need { s.fx.ticking=Win.timer(hwnd,36,16,0)!=0 }
+    else { Win.stop_timer(hwnd,36); s.fx.ticking=false }
+}
+
+// No se vuelve a colocar el control de edición ni el motor en cada giro.
+fn draw_activity(ui: Shell,ft: Fonts,s: Session,f: Frame) needs { Win,std.Unsafe } {
+    if s.bitmap==0 { return }
+    let w=logical(s.pw,s.dpi)
+    let h=logical(s.ph,s.dpi)
+    let view=w-side_width(w,s.panel)
+    let screen=Win.dc(ui.hwnd)
+    let dc=Win.canvas(screen)
+    let old=Win.select(dc,s.bitmap)
+    Win.map_mode(dc,8)
+    Win.units(dc,96,96,0)
+    Win.pixels(dc,s.dpi,s.dpi,0)
+    Win.mode(dc,1)
+    let part=Frame { address:rect(0,0,0,0),hot_id:s.hot-f.toolbar_at,hover:s.fx.hover }
+    chrome(dc,mut part,ft,s,w,current(s.tabs[s.active])==HOME)
+    let load=covered(s.tabs[s.active]) && view>0
+    let top=HEADER+(h-HEADER)/2-27-68
+    if load {
+        let save=Win.save(dc)
+        Win.clip(dc,0,top,view,top+136)
+        box(dc,rect(view/2-68,top,136,136),NIGHT)
+        loading_art(dc,ft,s,view,h)
+        Win.restore(dc,save)
+    }
+    Win.map_mode(dc,1)
+    Win.copy(screen,0,0,s.pw,px(HEADER,s.dpi),dc,0,0,0x00cc0020)
+    if load {
+        let x=px(std.num.max(0,view/2-68),s.dpi)
+        let y=px(top,s.dpi)
+        Win.copy(screen,x,y,px(view,s.dpi)-2*x,px(136,s.dpi),dc,x,y,0x00cc0020)
+    }
+    Win.select(dc,old)
+    Win.free_dc(dc)
+    let _=Win.release(ui.hwnd,screen)
+}
+
+fn toolbar_ripple(dc: u64,s: Session) needs { Win } {
+    if s.fx.ripple_start==0 || s.fx.time<s.fx.ripple_start { return }
+    let t=std.num.min(270,s.fx.time-s.fx.ripple_start).to_i32()
+    let p=eased((t*4/3).to_u64())
+    let r=4+11*p/1000
+    let ink=mix_ink(accent(s),PANEL,p)
+    if p<950 { ring(dc,s.fx.ripple_x,s.fx.ripple_y,r,ink,0,360) }
+}
+test "el documento vuelve a su posición y el video no se desplaza" {
+    let s=Session { reveal:true,transition:0 }
+    add_tab(mut s)
+    assert entry_offset(s)==28
+    s.transition=500
+    assert entry_offset(s)==7
+    s.tabs[0].video=true
+    assert entry_offset(s)==0
+    s.tabs[0].video=false
+    s.transition=1000
+    assert entry_offset(s)==0
+}

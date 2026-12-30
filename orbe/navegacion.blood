@@ -1,0 +1,163 @@
+namespace orbe
+
+fn clear_web(mut t: Tab) needs { Com,std.Unsafe } {
+    close_engine(t.engine)
+    t.engine=0
+    t.extended=false
+    t.web_ready=false
+    t.content=false
+    t.video=false
+    t.busy=false
+    t.prev_url=""
+    t.blocked=0
+}
+fn web_error(mut t: Tab,stage: u64) needs { Com,std.Unsafe } {
+    clear_web(mut t)
+    t.page=notice("No se pudo abrir la vista web","WebView2 no pudo iniciar el perfil privado (paso $stage). Comprueba WebView2Loader.dll y los archivos de Khaos.")
+    t.layout=Layout {}
+}
+fn load_web(mut t: Tab,url: str) needs { Com,std.Unsafe } {
+    let web = peek(t.engine,CORE)
+    t.prev_url=url.clone()
+    t.busy=true
+    put(t.engine,BUSY,1)
+    put(t.engine,PROTECTED,if t.filtering { 1 } else { 0 })
+    if Com.navigate(method(web,5),web,wide(url))<0 { web_error(mut t,6) }
+}
+fn start_page(hwnd: u64,mut t: Tab,rules: u64,url: str,tor: bool,options: u64=0) needs { Com,std.Unsafe } {
+    t.page=Page { title:"Cargando…" }
+    if t.web_ready { load_web(mut t,url); return }
+    if t.engine==0 {
+        t.engine=begin_engine(hwnd,rules,tor,options)
+        t.extended=t.engine!=0 && options!=0
+        if t.engine==0 { web_error(mut t,0) }
+    }
+}
+fn place_web(s: Session,w: i32) needs { Com,std.Unsafe } {
+    let view = w-side_width(w,s.panel)
+    for i in 0..s.tabs.len() {
+        let t=s.tabs[i]
+        if !t.web_ready { continue }
+        let ctx=t.engine
+        let ctrl=peek(ctx,CONTROLLER)
+        let show=i==s.active && ((view>0 && t.content) || t.video)
+        if i==s.active && (view>0 || t.video) {
+            let area=if t.video { video_bounds(s.pw,s.ph) } else { rect(0,px(HEADER,s.dpi),s.pw-px(w-view,s.dpi),std.num.max(1,s.ph-px(HEADER,s.dpi))) }
+            // Desplazar sin cambiar el tamaño del documento ni su escala.
+            let dy=px(entry_offset(s),s.dpi)
+            area.y+=dy
+            area.b+=dy
+            let size=area.r.to_u64()*65536+area.b.to_u64()+area.y.to_u64()*4294967296
+            if peek(ctx,17)!=size {
+                Com.bounds(method(ctrl,6),ctrl,move area)
+                put(ctx,17,size)
+            }
+            if peek(ctx,18)!=s.zoom.to_u64() {
+                Com.zoom(method(ctrl,8),ctrl,s.zoom.to_f64()/100.0)
+                put(ctx,18,s.zoom.to_u64())
+            }
+        }
+        if show!=(peek(ctx,VISIBLE)!=0) {
+            let flag:u64=if show { 1 } else { 0 }
+            set_value(ctrl,4,flag)
+            put(ctx,VISIBLE,flag)
+        }
+    }
+}
+fn accelerator(code: u64,s: Session) -> Option<Action> {
+    match code {
+        76 => .Some(.Focus)
+        84 => .Some(.New)
+        87 => .Some(.Close(s.active))
+        68 => .Some(.Star)
+        72 => .Some(.Panel(TRAIL))
+        66 => .Some(.Panel(SAVED))
+        9 => .Some(.TabAt((s.active+1)%s.tabs.len()))
+        187 => .Some(.Zoom(10))
+        189 => .Some(.Zoom(-10))
+        48 => .Some(.Zoom(0))
+        37 => .Some(.Back)
+        39 => .Some(.Forward)
+        _ => .None
+    }
+}
+fn web_update(ui: Shell,mut s: Session) -> Option<Action> needs { Com,std.Unsafe,Win } {
+    for i in 0..s.tabs.len() {
+        let ctx=s.tabs[i].engine
+        if ctx==0 || peek(ctx,DIRTY)==0 { continue }
+        let denied_url=peek(ctx,DIRTY)==2
+        put(ctx,DIRTY,0)
+        let err=peek(ctx,ERROR)
+        if err!=0 { web_error(mut s.tabs[i],err); continue }
+        let phase=peek(ctx,PENDING)
+        put(ctx,PENDING,0)
+        if phase==ENV {
+            if !begin_controller(ctx) { web_error(mut s.tabs[i],3) }
+            continue
+        }
+        if phase==CONTROLLER {
+            if !configure(ctx) { web_error(mut s.tabs[i],4); continue }
+            if s.tabs[i].filtering || s.tor {
+                if !install_player(ctx,s.tabs[i].filtering) { web_error(mut s.tabs[i],SCRIPT_READY) }
+                continue
+            }
+        }
+        if phase==SCRIPT_READY || phase==CONTROLLER {
+            s.tabs[i].web_ready=true
+            let url=current(s.tabs[i])
+            load_web(mut s.tabs[i],url)
+            continue
+        }
+        if !s.tabs[i].web_ready { continue }
+        let web=peek(ctx,CORE)
+        s.tabs[i].blocked=peek(ctx,BLOCKS)
+        s.tabs[i].busy=peek(ctx,BUSY)!=0
+        s.tabs[i].content=peek(ctx,CONTENT)!=0
+        s.tabs[i].video=peek(ctx,VIDEO)!=0
+        if denied_url { s.message="Destino no permitido en esta ventana" }
+        let raw=field(web,4)
+        if raw!="" && raw!="about:blank" && allowed(raw,s.tor) && raw!=s.tabs[i].prev_url {
+            let old_url=s.tabs[i].prev_url.clone()
+            s.tabs[i].prev_url=raw.clone()
+            visit(mut s.tabs[i],raw)
+            s.tabs[i].draft=""
+            if i==s.active && (Win.focused()!=ui.edit || entry(ui)==old_url) { Win.set_text(ui.edit,wide(raw)); () }
+        }
+        let title=field(web,48)
+        if title!="" { s.tabs[i].page.title=title.clone() }
+        else if !s.tabs[i].busy { s.tabs[i].page.title=domain(raw) }
+        if peek(ctx,POPUP)!=0 {
+            let next=unpack(peek(ctx,POPUP),4096)
+            put(ctx,POPUP,0)
+            if allowed(next,s.tor) && s.tabs.len()<8 {
+                add_tab(mut s)
+                return .Some(.Go(next))
+            }
+        }
+        let key=peek(ctx,SHORTCUT)
+        if key!=0 { put(ctx,SHORTCUT,0); return accelerator(key,s) }
+    }
+    .None
+}
+
+// Si aún no hay documento se descarta el arranque pendiente. En navegación
+// posterior se conserva el documento y se sincroniza la dirección visible.
+fn stop_loading(mut t: Tab) needs { Com,std.Unsafe } {
+    if covered(t) {
+        t.request=0
+        t.waiting=false
+        clear_web(mut t)
+        t.page=notice("Carga detenida","Pulsa F5 para volver a intentarlo.")
+        t.layout=Layout {}
+        return
+    }
+    if !t.web_ready || !t.busy { return }
+    let web=peek(t.engine,CORE)
+    if Com.raw(method(web,43),web)>=0 {
+        t.busy=false
+        put(t.engine,BUSY,0)
+        let url=field(web,4)
+        if allowed(url,peek(t.engine,TOR)!=0) && url!=current(t) { visit(mut t,url) }
+        t.page.title=field(web,48)
+    }
+}

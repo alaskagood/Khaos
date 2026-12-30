@@ -1,0 +1,279 @@
+namespace orbe
+
+// WebView2 x64, ABI de Microsoft.Web.WebView2 1.0.4402.50.
+// Todo el acceso a las interfaces y a sus eventos ocurre en el STA de la ventana.
+extern service Com {
+    @indirect fn raw_pair(fp: u64,p: u64,param: u64) -> i32
+    @indirect fn title(fp: u64,p: u64,@ptr label: [u16]) -> i32
+    @c_symbol("orbe_options_query") fn opt_q() -> std.ffi.CFn<fn(u64,u64,u64) -> i32>
+    @c_symbol("orbe_options_ref") fn opt_ref() -> std.ffi.CFn<fn(u64) -> u32>
+    @c_symbol("orbe_options_string") fn opt_str() -> std.ffi.CFn<fn(u64,u64) -> i32>
+    @c_symbol("orbe_options_version") fn opt_version() -> std.ffi.CFn<fn(u64,u64) -> i32>
+    @c_symbol("orbe_options_bool") fn opt_bool() -> std.ffi.CFn<fn(u64,u64) -> i32>
+    @c_symbol("orbe_options_put") fn opt_put() -> std.ffi.CFn<fn(u64,u64) -> i32>
+    @indirect fn install(fp: u64,profile: u64,@ptr path: [u16],cb: u64) -> i32
+    @indirect fn item(fp: u64,list: u64,i: u32,mut result: u64) -> i32
+    @indirect fn change(fp: u64,extension: u64,enabled: i32,cb: u64) -> i32
+    fn confirm(hwnd: u64,@ptr text: [u16],@ptr title: [u16],flags: u32) -> i32 = "MessageBoxW"
+    fn instance(@ptr cls: [u64],outer: u64,scope: u32,@ptr iid: [u64],mut object: u64) -> i32 = "CoCreateInstance"
+    @indirect fn mark_screen(fp: u64,p: u64,hwnd: u64,enabled: i32) -> i32
+    fn index_resource(module: u64,id: u64,kind: u64) -> u64 = "FindResourceW"
+    fn load_resource(module: u64,index: u64) -> u64 = "LoadResource"
+    fn lock_resource(res: u64) -> u64 = "LockResource"
+    fn resource_size(module: u64,index: u64) -> u32 = "SizeofResource"
+    fn stream(data: u64,n: u32) -> u64 = "SHCreateMemStream"
+    fn decode(stream: u64,mut bitmap: u64) -> i32 = "GdipCreateBitmapFromStream"
+    fn dispose(bitmap: u64) -> i32 = "GdipDisposeImage"
+    @indirect fn favicon(fp: u64,web: u64,format: i32,callback: u64) -> i32
+    fn init(reserved: u64,flags: u32) -> i32 = "CoInitializeEx"
+    fn done() = "CoUninitialize"
+    fn alloc(size: u64) -> u64 = "CoTaskMemAlloc"
+    fn free(p: u64) = "CoTaskMemFree"
+    fn library(@ptr path: [u16],file: u64,mode: u32) -> u64 = "LoadLibraryExW"
+    fn symbol(lib: u64,name: std.ffi.CStr) -> u64 = "GetProcAddress"
+    fn path(module: u64,@ptr mut path: [u16],size: u32) -> u32 = "GetModuleFileNameW"
+    fn env(@ptr key: [u16],@ptr mut path: [u16],size: u32) -> u32 = "GetEnvironmentVariableW"
+    fn attr(@ptr file: [u16]) -> u32 = "GetFileAttributesW"
+    fn process(@ptr file: [u16],@ptr mut cmd: [u16],pa: u64,ta: u64,inherit: i32,flags: u32,env: u64,@ptr cwd: [u16],@ptr start: [u64],@ptr mut info: [u64]) -> i32 = "CreateProcessW"
+    fn pid() -> u32 = "GetCurrentProcessId"
+    fn ticks() -> u64 = "GetTickCount64"
+    fn set_env(@ptr name: [u16],@ptr value: [u16]) -> i32 = "SetEnvironmentVariableW"
+    fn folder(@ptr name: [u16],opts: u64) -> i32 = "CreateDirectoryW"
+    fn close(h: u64) -> i32 = "CloseHandle"
+    fn wait(h: u64,ms: u32) -> u32 = "WaitForSingleObject"
+    @indirect fn script(fp: u64,p: u64,@ptr code: [u16],cb: u64) -> i32
+    @indirect fn all_sources(fp: u64,p: u64,@ptr rule: [u16],context: u32,kinds: u32) -> i32
+    fn post(hwnd: u64,msg: u32,wp: u64,lp: u64) -> i32 = "PostMessageW"
+    fn key(n: i32) -> i16 = "GetKeyState"
+    @c_symbol("orbe_query") fn query_cb() -> std.ffi.CFn<fn(u64,u64,u64) -> i32>
+    @c_symbol("orbe_addref") fn add_cb() -> std.ffi.CFn<fn(u64) -> u32>
+    @c_symbol("orbe_release") fn release_cb() -> std.ffi.CFn<fn(u64) -> u32>
+    @c_symbol("orbe_completed") fn completed_cb() -> std.ffi.CFn<fn(u64,u64) -> i32>
+    @c_symbol("orbe_event") fn event_cb() -> std.ffi.CFn<fn(u64,u64,u64) -> i32>
+    @indirect fn environment(fp: u64,exe: u64,@ptr data: [u16],opts: u64,cb: u64) -> i32
+    @indirect fn create(fp: u64,p: u64,hwnd: u64,opts: u64,cb: u64) -> i32
+    @indirect fn raw(fp: u64,p: u64) -> i32
+    @indirect fn get(fp: u64,p: u64,mut result: u64) -> i32
+    @indirect fn number(fp: u64,p: u64,mut result: i32) -> i32
+    @indirect fn set(fp: u64,p: u64,x: u64) -> i32
+    @indirect fn zoom(fp: u64,p: u64,factor: f64) -> i32
+    @indirect fn query(fp: u64,p: u64,@ptr iid: [u64],mut result: u64) -> i32
+    @indirect fn listen(fp: u64,p: u64,cb: u64,mut token: u64) -> i32
+    @indirect fn navigate(fp: u64,p: u64,@ptr url: [u16]) -> i32
+    @indirect fn bounds(fp: u64,p: u64,move area: Rect) -> i32
+    @indirect fn filter(fp: u64,p: u64,@ptr rule: [u16],context: u32) -> i32
+    @indirect fn response(fp: u64,p: u64,body: u64,code: i32,@ptr reason: [u16],@ptr headers: [u16],mut out: u64) -> i32
+}
+
+fn peek(p: u64,i: u64) -> u64 needs { std.Unsafe } {
+    std.ffi.Ptr.from_raw<u64>(p).read_at(i)
+}
+fn put(p: u64,i: u64,value: u64) needs { std.Unsafe } {
+    std.ffi.MutPtr.from_raw<u64>(p).write_at(i,value)
+}
+fn method(p: u64,i: u64) -> u64 needs { std.Unsafe } { peek(peek(p,0),i) }
+fn release(p: u64) needs { Com,std.Unsafe } {
+    if p!=0 { let _ = Com.raw(method(p,2),p) }
+}
+fn read_object(p: u64,i: u64) -> u64 needs { Com,std.Unsafe } {
+    let v: u64 = 0
+    if p!=0 && Com.get(method(p,i),p,mut v)>=0 { return v }
+    0
+}
+fn number(p: u64,i: u64) -> i32 needs { Com,std.Unsafe } {
+    let v: i32 = 0
+    if p!=0 && Com.number(method(p,i),p,mut v)>=0 { return v }
+    -1
+}
+fn cast_to(p: u64,iid: [u64]) -> u64 needs { Com,std.Unsafe } {
+    let v: u64 = 0
+    if p!=0 && Com.query(method(p,0),p,iid,mut v)>=0 { return v }
+    0
+}
+fn set_value(p: u64,i: u64,x: u64) -> bool needs { Com,std.Unsafe } {
+    p!=0 && Com.set(method(p,i),p,x)>=0
+}
+fn unpack(p: u64,limit: u64) -> str needs { Com,std.Unsafe } {
+    if p==0 { return "" }
+    defer Com.free(p)
+    let src = std.ffi.Ptr.from_raw<u16>(p)
+    let buf: Vec<u16> = []
+    for i in 0..limit {
+        let c = src.read_at(i)
+        if c==0 { break }
+        buf.push(c)
+    }
+    std.utf16.utf16_to_utf8_lossy(buf)
+}
+fn field(p: u64,i: u64) -> str needs { Com,std.Unsafe } { unpack(read_object(p,i),8192) }
+
+@c_fn("orbe_addref")
+pub fn cb_add(p: u64) -> u32 {
+    provide { std.Unsafe } {
+        let n = peek(p,1)+1
+        put(p,1,n)
+        n.to_u32()
+    }
+}
+@c_fn("orbe_release")
+pub fn cb_release(p: u64) -> u32 {
+    provide { std.Unsafe } {
+        provide { Com } {
+            let n = peek(p,1)-1
+            put(p,1,n)
+            if n==0 { drop_context(peek(p,2)); Com.free(p) }
+            n.to_u32()
+        }
+    }
+}
+@c_fn("orbe_query")
+pub fn cb_query(p: u64,iid: u64,out: u64) -> i32 {
+    provide { std.Unsafe } {
+        if out==0 || iid==0 { return -2147467261 }
+        put(out,0,0)
+        let a = peek(iid,0)
+        let b = peek(iid,1)
+        if (a==0 && b==0x46000000000000c0) || (a==peek(p,4) && b==peek(p,5)) {
+            put(p,1,peek(p,1)+1)
+            put(out,0,p)
+            return 0
+        }
+        -2147467262
+    }
+}
+
+fn handler(ctx: u64,kind: u64,iid: [u64]) -> u64 needs { Com,std.Unsafe } {
+    let p = Com.alloc(80)
+    if p==0 { return 0 }
+    put(ctx,REFS,peek(ctx,REFS)+1)
+    put(p,0,p+48)
+    put(p,1,1)
+    put(p,2,ctx)
+    put(p,3,kind)
+    put(p,4,iid[0])
+    put(p,5,iid[1])
+    put(p,6,std.ffi.CFn.raw(Com.query_cb()))
+    put(p,7,std.ffi.CFn.raw(Com.add_cb()))
+    put(p,8,std.ffi.CFn.raw(Com.release_cb()))
+    if kind==203 || kind==204 { put(p,9,std.ffi.CFn.raw(Com.completed_cb())) }
+    else { put(p,9,std.ffi.CFn.raw(Com.event_cb())) }
+    p
+}
+
+@c_fn("orbe_completed")
+pub fn cb_completed(p: u64,result: u64) -> i32 {
+    provide { std.Unsafe } {
+        provide { Com } { event(peek(p,2),peek(p,3),result,0) }
+    }
+}
+@c_fn("orbe_event")
+pub fn cb_event(p: u64,sender: u64,args: u64) -> i32 {
+    provide { std.Unsafe } {
+        provide { Com } { event(peek(p,2),peek(p,3),sender,args) }
+    }
+}
+fn intercept(ctx: u64,args: u64) needs { Com,std.Unsafe } {
+    let req = read_object(args,3)
+    if req==0 { return }
+    defer release(req)
+    let url = field(req,3)
+    if !url.starts_with("https://") && !url.starts_with("http://") { return }
+    let parsed = std.url.parse(url) catch { std.Malformed { .. } => { return } }
+    let token = peek(ctx,RULES)
+    let stop = blocked_domain(parsed.host) && (peek(ctx,TOR)==0 || !onion_host(parsed.host))
+    if !stop && peek(ctx,PROTECTED)!=0 && number(args,7)!=1 { stop=ad_path(parsed.path) || player_ad_request(parsed.host,parsed.path) }
+    if !stop && peek(ctx,PROTECTED)!=0 && token!=0 {
+        stop = std.hot.try_with_box<DomainIndex,bool>(token) { rules => denied(rules,parsed.host) } ?? false
+    }
+    if !stop { return }
+    let env = peek(ctx,ENV)
+    let response: u64 = 0
+    if Com.response(method(env,4),env,0,403,wide("Blocked"),wide("Cache-Control: no-store\r\n"),mut response)>=0 && response!=0 {
+        if set_value(args,5,response) { put(ctx,BLOCKS,peek(ctx,BLOCKS)+1) }
+        release(response)
+    }
+}
+fn event(ctx: u64,kind: u64,sender: u64,args: u64) -> i32 needs { std.Unsafe,Com } {
+    if peek(ctx,DEAD)!=0 { return 0 }
+    if kind>=201 && kind<=204 {
+        if peek(ctx,TOR)!=0 || peek(ctx,EXT_OPTIONS)==0 { return 0 }
+        let ok=(sender&0x80000000)==0
+        if kind==201 && ok && args!=0 {
+            Com.raw(method(args,1),args)
+            release(peek(ctx,EXT_LIST))
+            put(ctx,EXT_LIST,args)
+        }
+        put(ctx,EXT_RESULT,if ok { kind } else { 205 })
+    } else if kind==109 {
+        request_icon(ctx)
+        return 0
+    } else if kind>=1000 {
+        if kind!=1000+peek(ctx,ICON_VERSION) || args==0 || (sender & 0x80000000)!=0 { return 0 }
+        let bitmap:u64=0
+        if Com.decode(args,mut bitmap)!=0 || bitmap==0 { return 0 }
+        Com.raw(method(args,1),args)
+        discard_icon(ctx)
+        put(ctx,ICON_STREAM,args)
+        put(ctx,ICON_PNG,bitmap)
+    } else if kind==ENV || kind==CONTROLLER {
+        if args!=0 && (sender & 0x80000000)==0 {
+            Com.raw(method(args,1),args)
+            put(ctx,kind,args)
+            put(ctx,PENDING,kind)
+        } else { put(ctx,ERROR,kind) }
+    } else if kind==ROUTE_SCRIPT {
+        let ok=(sender & 0x80000000)==0 && route_true(args)
+        put(ctx,ROUTE_RESULT,if ok { 1 } else { 2 })
+    } else if kind==SCRIPT_READY {
+        if args==0 || (sender & 0x80000000)!=0 { put(ctx,ERROR,SCRIPT_READY) }
+        else { put(ctx,PENDING,SCRIPT_READY) }
+    } else if kind==55 {
+        if args!=0 { intercept(ctx,args) }
+        return 0
+    } else if kind==7 {
+        let url = field(args,3)
+        if (peek(ctx,VERIFY_ONLY)!=0 && url!=ROUTE_URL) || !allowed(url,peek(ctx,TOR)!=0) {
+            set_value(args,8,1)
+            put(ctx,DIRTY,2)
+        } else {
+            discard_icon(ctx)
+            put(ctx,BUSY,1)
+            put(ctx,BLOCKS,0)
+        }
+    } else if kind==9 {
+        if peek(ctx,VERIFY_ONLY)!=0 { return 0 }
+        cosmetics(ctx)
+        put(ctx,CONTENT,1)
+    }
+    else if kind==15 && peek(ctx,VERIFY_ONLY)!=0 {
+        if number(args,3)==1 { put(ctx,PENDING,ROUTE_DOCUMENT) }
+        else { put(ctx,ROUTE_RESULT,if transient_route_error(number(args,4)) { 3 } else { 2 }) }
+    }
+    else if kind==15 { put(ctx,CONTENT,1); put(ctx,BUSY,0); cosmetics(ctx) }
+    else if kind==23 {
+        // Solicitudes de permisos del sitio (cámara, ubicación, etc.)
+        set_value(args,7,2)
+        return 0
+    } else if kind==117 { set_value(args,7,1); return 0 }
+    else if kind==44 {
+        set_value(args,6,1)
+        if number(args,8)==1 && peek(ctx,POPUP)==0 { put(ctx,POPUP,read_object(args,3)) }
+    } else if kind==19 {
+        let key = number(args,4)
+        let ctrl = Com.key(17)<0
+        let alt = Com.key(18)<0
+        let down = number(args,3)
+        if down!=0 && down!=2 { return 0 }
+        if ctrl && (key==76 || key==84 || key==87 || key==68 || key==72 || key==66 || key==9 || key==187 || key==189 || key==48) {
+            put(ctx,SHORTCUT,key.to_u64())
+        } else if alt && (key==37 || key==39) {
+            put(ctx,SHORTCUT,key.to_u64())
+        } else { return 0 }
+        let _ = set_value(args,8,1)
+    } else if kind==52 { put(ctx,VIDEO,if number(sender,54)==1 { 1 } else { 0 }) }
+    if peek(ctx,DIRTY)!=1 {
+        Com.post(peek(ctx,HWND),0x8002,0,0)
+        if peek(ctx,DIRTY)==0 { put(ctx,DIRTY,1) }
+    }
+    0
+}

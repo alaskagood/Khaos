@@ -1,0 +1,204 @@
+namespace orbe
+
+struct Circuit {
+    handle: u64 = 0
+    logfile: str = ""
+    progress: str = "0"
+    check: u64 = 0
+    checking_since: u64 = 0
+    retries: u64 = 0
+    retry_at: u64 = 0
+    ready: bool = false
+    failed: bool = false
+}
+fn spawn_private(file: str,args: str,dir: str) -> u64 needs { Com } {
+    if file=="" || dir=="" { return 0 }
+    let startup=Vec.filled<u64>(13,0)
+    startup[0]=104
+    let info=Vec.filled<u64>(3,0)
+    let cmd=wide("\"$file\" $args")
+    if Com.process(wide(file),mut cmd,0,0,0,0x08000000,0,wide(dir),startup,mut info)==0 { return 0 }
+    Com.close(info[1])
+    info[0]
+}
+fn open_private() -> bool needs { Com } {
+    let child=spawn_private(program_file(),"--tor",program_dir())
+    if child==0 { return false }
+    Com.close(child)
+    true
+}
+fn connect_tor() -> Circuit needs { Com } {
+    let base=local_dir()
+    let dir=program_dir()
+    if base=="" || dir=="" { return Circuit { failed:true } }
+    let home=win_join(base,"Orbe")
+    let cwd=win_join(home,"TorState")
+    Com.folder(wide(home),0)
+    Com.folder(wide(cwd),0)
+    let file=win_join(dir,"red\\tor.exe")
+    let id=Com.pid()
+    let name="inicio-$id-${Com.ticks()}.log"
+    let log=win_join(cwd,name)
+    if Com.attr(wide(log))!=0xffffffff { return Circuit { failed:true } }
+    let args="-f $name.conf --ignore-missing-torrc --DataDirectory . --SocksPort auto --ClientOnly 1 --SafeLogging 1 --Log \"notice file $name\" --__OwningControllerProcess $id"
+    let h=spawn_private(file,args,cwd)
+    Circuit { handle:h,logfile:log,failed:h==0 }
+}
+fn digits(value: str) -> bool {
+    if value.len()==0 || value.len()>5 { return false }
+    for i in 0..value.len() { if !std.text.is_ascii_digit(value.byte(i)) { return false } }
+    true
+}
+fn bootstrap(log: str,mut state: Circuit) -> str {
+    let port=""
+    for line in log.lines() {
+        if line.contains("Opened Socks listener connection (ready) on 127.0.0.1:") {
+            let raw=line.split("127.0.0.1:")[1].trim()
+            if digits(raw) { port=raw.clone() }
+        }
+        if line.contains("[notice] Bootstrapped ") {
+            let pct=line.split("Bootstrapped ")[1].split("%")[0]
+            if digits(pct) { state.progress=pct.clone() }
+        }
+    }
+    if state.progress=="100" { port.clone() } else { "" }
+}
+fn poll_tor(hwnd: u64,mut state: Circuit) needs { Com,std.Unsafe,std.sys.Fs } {
+    if state.failed { return }
+    if state.handle==0 || Com.wait(state.handle,0)!=258 { state.ready=false; state.failed=true; return }
+    if state.ready { return }
+    if state.check!=0 {
+        let now=Com.ticks()
+        if now-state.checking_since>45000 { state.failed=true; return }
+        if state.retry_at!=0 {
+            if now<state.retry_at { return }
+            state.retry_at=0
+            let web=peek(state.check,CORE)
+            if web==0 || Com.navigate(method(web,5),web,wide(ROUTE_URL))<0 { state.failed=true }
+            return
+        }
+        let result=check_route(state.check)
+        if result==1 { state.ready=true }
+        else if retry_route(result,state.retries) {
+            put(state.check,ROUTE_RESULT,0)
+            state.retries+=1
+            state.retry_at=now+state.retries*1200
+        } else if result!=0 { state.failed=true }
+        return
+    }
+    let log=std.sys.Fs.read_text(state.logfile) ?? ""
+    let port=bootstrap(log,mut state)
+    if port=="" { return }
+    let options="--proxy-server=socks5://127.0.0.1:$port --proxy-bypass-list=<-loopback> --host-resolver-rules=\"MAP * ~NOTFOUND, EXCLUDE 127.0.0.1\" --disable-quic --force-webrtc-ip-handling-policy=disable_non_proxied_udp --disable-background-networking --disable-features=NetworkPrediction,PreconnectToSearch,AsyncDns,DnsOverHttps"
+    if Com.set_env(wide("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"),wide(options))==0 { state.failed=true; return }
+    state.checking_since=Com.ticks()
+    state.check=begin_engine(hwnd,0,true)
+    if state.check==0 { state.failed=true; return }
+    put(state.check,VERIFY_ONLY,1)
+}
+
+fn onion_host(host: str) -> bool {
+    if !host.ends_with(".onion") || host.len()<62 { return false }
+    let first=host.len()-62
+    if first>0 && host.byte(first-1)!=46 { return false }
+    for i in first..first+56 {
+        let c=host.byte(i)
+        if !std.text.is_ascii_lower(c) && (c<'2' || c>'7') { return false }
+    }
+    true
+}
+fn allowed(url: str,tor: bool) -> bool {
+    if normal_navigation(url) { return true }
+    if !tor || url.contains("\\") { return false }
+    let parsed=std.url.parse(url) catch { std.Malformed { .. } => { return false } }
+    parsed.userinfo=="" && (parsed.scheme=="http" || parsed.scheme=="https") && onion_host(parsed.host)
+}
+priv fn address(raw: str,tor: bool,reader: bool) -> str {
+    let input=raw.trim()
+    let lower=std.text.ascii_lower_str(input)
+    if tor && lower.contains(".onion") && !input.contains(" ") && input.len()<=4096 {
+        let url=if lower.starts_with("http://") || lower.starts_with("https://") { input.clone() } else { "http://$input" }
+        if allowed(url,true) { return url }
+        return ""
+    }
+    let target=destination(input)
+    if !reader && target.starts_with("https://lite.duckduckgo.com/lite/?q=") { return target.replace("https://lite.duckduckgo.com/lite/?q=","https://duckduckgo.com/?q=") }
+    target
+}
+
+test "puerto efímero solo cuando termina la conexión" {
+    let s=Circuit {}
+    let start="Opened Socks listener connection (ready) on 127.0.0.1:61420\n[notice] Bootstrapped 80% (conn)"
+    assert bootstrap(start,mut s)==""
+    assert bootstrap("$start\n[notice] Bootstrapped 100% (done)",mut s)=="61420"
+    assert bootstrap("Opened Socks listener connection (ready) on 127.0.0.1:abc",mut s)==""
+}
+test "onion v3 solo con Tor y nunca HTTP ordinario" {
+    let host="abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuvwx.onion"
+    assert address(host,false,false)==""
+    assert address(host,true,false)=="http://$host"
+    assert !allowed("http://example.org",true)
+    assert !allowed("https://no.onion",true)
+    assert !allowed("https://$host",false)
+}
+
+fn tor_status(c: Circuit) -> str {
+    if c.failed { "Tor sin conexión" } else if c.ready { "Tor verificado" } else if c.retry_at!=0 { "Reintentando…" } else if c.check!=0 { "Verificando…" } else { "Tor  ·  ${c.progress}%" }
+}
+test "el puerto debe anunciarse en bucle local" {
+    let state=Circuit {}
+    assert bootstrap("Opened Socks listener connection (ready) on 0.0.0.0:9050\n[notice] Bootstrapped 100% (done)",mut state)==""
+}
+
+const VERIFY_ONLY: u64=20
+const ROUTE_RESULT: u64=21
+const ROUTE_URL: str="https://check.torproject.org/api/ip"
+const ROUTE_SCRIPT: u64=29
+const ROUTE_DOCUMENT: u64=30
+
+// La vista de control solo carga la ruta fija antes de habilitar destinos del usuario.
+// Se conserva abierta para que el proceso de red de WebView2 siga siendo el mismo.
+fn check_route(ctx: u64) -> u64 needs { Com,std.Unsafe } {
+    if peek(ctx,ERROR)!=0 || peek(ctx,DIRTY)==2 { return 2 }
+    let result=peek(ctx,ROUTE_RESULT)
+    if result!=0 { return result }
+    let phase=peek(ctx,PENDING)
+    put(ctx,PENDING,0)
+    put(ctx,DIRTY,0)
+    if phase==ENV {
+        if !begin_controller(ctx) { return 2 }
+    } else if phase==CONTROLLER {
+        if !set_value(peek(ctx,CONTROLLER),4,0) || !configure(ctx) { return 2 }
+        let web=peek(ctx,CORE)
+        if Com.navigate(method(web,5),web,wide(ROUTE_URL))<0 { return 2 }
+    } else if phase==ROUTE_DOCUMENT {
+        let web=peek(ctx,CORE)
+        if field(web,4)!=ROUTE_URL { return 2 }
+        let cb=handler(ctx,ROUTE_SCRIPT,[0x4bcacc6749511172u64,0xccc4f41271132399u64])
+        if cb==0 { return 2 }
+        defer release(cb)
+        let test_route="(()=>{try{return location.href==='https://check.torproject.org/api/ip'&&JSON.parse(document.body.innerText).IsTor===true}catch{return false}})()"
+        if Com.script(method(web,29),web,wide(test_route),cb)<0 { return 2 }
+    }
+    0
+}
+
+fn route_true(ptr: u64) -> bool needs { std.Unsafe } {
+    if ptr==0 { return false }
+    let value=std.ffi.Ptr.from_raw<u16>(ptr)
+    value.read_at(0)==116 && value.read_at(1)==114 && value.read_at(2)==117 && value.read_at(3)==101 && value.read_at(4)==0
+}
+
+// Solo errores de transporte de WebView2. Un certificado incorrecto, una
+// redirección o una respuesta IsTor negativa nunca habilitan la navegación.
+fn transient_route_error(code: i32) -> bool {
+    code==6 || code==7 || (code>=9 && code<=13)
+}
+fn retry_route(result: u64,retries: u64) -> bool { result==3 && retries<2 }
+
+test "solo se reintentan errores de transporte, dos veces como máximo" {
+    assert transient_route_error(7) && transient_route_error(10)
+    for code in [0i32,1,2,3,4,5,8,14,15,16,17,18] { assert !transient_route_error(code) }
+    assert retry_route(3,0) && retry_route(3,1) && !retry_route(3,2)
+    for status in [0u64,1,2] { assert !retry_route(status,0) }
+}

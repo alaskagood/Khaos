@@ -1,0 +1,265 @@
+namespace orbe
+
+const HEADER: i32 = 72
+const VIOLET: u32 = 0xc4a3ff
+const RED: u32 = 0xec1538
+const NIGHT: u32 = 0x0b0b10
+const PANEL: u32 = 0x14141a
+const MUTED: u32 = 0xacacb8
+const SNOW: u32 = 0xf5f7fe
+const ROSE: u32 = 0xff6578
+
+enum Action { AddonAction(u64,u64), Shelf(u8), Window(u64), Tor, Reader, Shield, Go(str), TabAt(u64), Close(u64), New, Back, Forward, Refresh, Stop, Star, Submit, Focus, Center, CopyAddress, Panel(u8), Jump(u64), Remove(u64), Zoom(i32), Style, Top, Scroll(i32), Find, Match(bool) }
+struct Hit { area: Rect, action: Action }
+struct Frame {
+    damage: Rect = Rect { x:0,y:0,r:0,b:0 }
+    toolbar_at: i32 = 0
+    hits: Vec<Hit> = []
+    limit: i32 = 0
+    hover: i32 = 1000
+    hot_id: i32 = -1
+    tip: str = ""
+    field: Rect = Rect { x:0, y:0, r:0, b:0 }
+    center: Rect = Rect { x:0,y:0,r:0,b:0 }
+    address: Rect
+}
+struct Fonts {
+    clock: u64, brands: Marks,
+    close_icon: u64, mark: u64,
+    body_text: u64, subhead: u64, medium: u64, section: u64, large_icon: u64, size: i32, small: u64, body: u64, bold: u64, heading: u64, logo: u64, icon: u64, text: u64
+}
+// Los recursos identifican el modo de la ventana, incluso durante la conexión.
+fn window_mark(tor: bool) -> u64 { if tor { 5 } else { 1 } }
+fn page_mark(tor: bool) -> u64 { if tor { 6 } else { 3 } }
+
+test "cada modo usa sus propios iconos de ventana y portada" {
+    assert window_mark(false)==1 && page_mark(false)==3
+    assert window_mark(true)==5 && page_mark(true)==6
+}
+
+fn fonts(tor: bool) -> Fonts needs { Com,Win,std.Unsafe } {
+    Fonts { clock:font(28,700,"Chakra Petch"),brands:load_marks(),close_icon:font(11,400,"Segoe Fluent Icons"),mark:load_emblem(tor),body_text:font(19,400),subhead:font(21,600),medium:font(12,600),section:font(19,650),large_icon:font(26,400,"Segoe Fluent Icons"),size:100,small:font(12,400),body:font(14,400),bold:font(14,600),heading:font(30,650),
+        logo:font(53,700,"Chakra Petch"),icon:font(15,400,"Segoe Fluent Icons"),text:font(13,500) }
+}
+fn hit(mut f: Frame, area: Rect, move act: Action) {
+    if hot(f) { f.tip = hint(act) }
+    f.hits.push(Hit { area: area, action: act })
+}
+fn at(f: Frame, x: i32,y: i32) -> Option<u64> {
+    for i in 0..f.hits.len() {
+        let r = f.hits[i].area
+        if x >= r.x && x < r.r && y >= r.y && y < r.b { return .Some(i) }
+    }
+    .None
+}
+
+fn symbol(dc: u64,mut frame: Frame,face: u64,area: Rect,glyph: str,move act: Action,color: u32 = SNOW) needs { Win } {
+    if hot(frame) { box(dc,rect(area.x+1,area.y+3,area.r-area.x-2,area.b-area.y-6),mix_ink(0x1a1a21,0x41414d,frame.hover),7) }
+    let raised=area
+    if hot(frame) { raised.y-=2*frame.hover/1000 }
+    label(dc,raised,glyph,face,color,true)
+    hit(mut frame,area,act)
+}
+
+
+fn hot(f: Frame) -> bool { f.hot_id == f.hits.len().to_i32() }
+
+fn toolbar_button(dc: u64,mut f: Frame,ft: Fonts,area: Rect,id: u8,selected: u8,glyph: str) needs { Win } {
+    let active=selected==id
+    if active || hot(f) { box(dc,area,if active { 0x461622 } else { mix_ink(PANEL,0x393942,f.hover) },7) }
+    label(dc,area,glyph,ft.icon,if active { ROSE } else { SNOW },true)
+    hit(mut f,area,.Panel(id))
+}
+
+fn accent(s: Session) -> u32 { if s.tor { VIOLET } else { ROSE } }
+
+fn tab_width(w: i32,count: i32) -> i32 {
+    let available=if w>=660 { w-372 } else { w-204 }
+    std.num.min(186,available/count)
+}
+fn tab_strip(dc: u64,mut f: Frame,ft: Fonts,s: Session,w: i32) needs { Win,std.Unsafe } {
+    let widebar=w>=660
+    let start=if widebar { 40 } else { 5 }
+    let tw=tab_width(w,s.tabs.len().to_i32())
+    box(dc,rect(0,0,w,33),NIGHT)
+    if widebar {
+        emblem(dc,ft.mark,9,5,23)
+        hit(mut f,rect(5,2,30,29),.Go(HOME))
+    }
+    for i in 0..s.tabs.len() {
+        let x=start+i.to_i32()*tw
+        let active=i==s.active
+        let lift=if active && s.tab_motion { (1000-s.transition)*5/1000 } else { 0 }
+        let a=rect(x,3+lift,tw-3,27-lift)
+        let close=tw>=65 || (active && tw>=38)
+        let hovered=hot(f) || (close && f.hot_id==f.hits.len().to_i32()+1)
+        if active || hovered {
+            box(dc,a,if active { if s.tor { 0x2c233b } else { 0x30232c } } else { mix_ink(NIGHT,0x23232f,s.fx.hover) },8,if active { mix_ink(NIGHT,accent(s),380) } else { 0x24242e })
+        } else { box(dc,rect(x+tw-2,10,1,13),0x25252d) }
+        if tw>=84 {
+            let color=if s.tabs[i].busy || s.tabs[i].request!=0 { 0xffc195 } else if active { accent(s) } else { 0x777783 }
+            let image=tab_image(s.tabs[i].engine)
+            if working(s.tabs[i]) { spinner(dc,x+15,16+lift/2,accent(s),s.fx.time) }
+            else if image!=0 { site_icon(dc,image,x+8,9+lift/2,15) }
+            else if current(s.tabs[i])==HOME { label(dc,rect(x+4,3+lift,22,27-lift),"",ft.icon,color,true) }
+            else { label(dc,rect(x+4,3+lift,22,27-lift),"",ft.icon,color,true) }
+            label(dc,rect(x+29,3+lift,tw-57,27-lift),s.tabs[i].page.title,if active { ft.medium } else { ft.small },if active { SNOW } else { MUTED })
+        } else { label(dc,rect(x,3,tw-(if close { 21 } else { 3 }),27),"${i+1}",ft.medium,if active { accent(s) } else { MUTED },true) }
+        if close { symbol(dc,mut f,ft.close_icon,rect(x+tw-26,4,21,25),"",.Close(i),MUTED) }
+        hit(mut f,a,.TabAt(i))
+    }
+    let from=std.num.min(s.tab_origin,s.tabs.len().to_i32()-1)
+    let phase=if s.tab_motion { s.transition } else { 1000 }
+    let pos=start+from*tw+(s.active.to_i32()-from)*tw*phase/1000
+    let line=std.num.min(46,tw-8)+std.num.min(38,tw/3)*std.num.min(phase,1000-phase)/500
+    box(dc,rect(pos+(tw-line)/2,30,line,3),accent(s),1)
+    let end=start+s.tabs.len().to_i32()*tw
+    if s.tabs.len()<8 { symbol(dc,mut f,ft.icon,rect(end+2,2,28,29),"",.New) }
+    let right=w-window_button_width(w)*3
+    let tor=rect(if widebar { right-143 } else { right-38 },4,if widebar { 134 } else { 33 },25)
+    tor_switch(dc,mut f,ft,s,tor,widebar)
+    let symbols:[str;3]=["",if s.maximized { "" } else { "" },""]
+    let bw=window_button_width(w)
+    for i in 0..3i32 {
+        let area=rect(right+i*bw,0,bw,33)
+        if hot(f) { box(dc,area,if i==2 { 0xc9253f } else { 0x2b2b33 }) }
+        label(dc,area,symbols[i.to_u64()],ft.close_icon,if hot(f) { SNOW } else { 0xd2d2da },true)
+        hit(mut f,area,.Window(if i==0 { 0xf020 } else if i==1 { if s.maximized { 0xf120 } else { 0xf030 } } else { 0xf060 }))
+    }
+    if tor.x-end>152 && s.message!="" {
+        label(dc,rect(end+38,2,tor.x-end-48,29),s.message,ft.small,accent(s),true)
+    }
+}
+
+fn chrome(dc: u64,mut f: Frame,ft: Fonts,s: Session,w: i32,home: bool) needs { Win,std.Unsafe } {
+    let t=s.tabs[s.active]
+    let url=current(t)
+    tab_strip(dc,mut f,ft,s,w)
+    box(dc,rect(0,33,w,HEADER-33),PANEL)
+    box(dc,rect(0,HEADER-1,w,1),if s.tor { 0x6a469d } else { 0x303037 })
+    let nav=if w<560 { 26 } else { 31 }
+    let back=rect(5,35,nav,34)
+    let forward=rect(5+nav,35,nav,34)
+    let reload=rect(5+2*nav,35,nav,34)
+    if t.pos>0 { symbol(dc,mut f,ft.icon,back,"",.Back) } else { label(dc,back,"",ft.icon,0x62626b,true) }
+    if t.pos+1<t.history.len() { symbol(dc,mut f,ft.icon,forward,"",.Forward) } else { label(dc,forward,"",ft.icon,0x62626b,true) }
+    if working(t) { symbol(dc,mut f,ft.icon,reload,"",.Stop,accent(s)) }
+    else if !home { symbol(dc,mut f,ft.icon,reload,"",.Refresh) } else { label(dc,reload,"",ft.icon,0x62626b,true) }
+    symbol(dc,mut f,ft.icon,rect(5+3*nav,35,nav,34),"",.Go(HOME),if home { accent(s) } else { SNOW })
+    let x=nav*4+11
+    if !home && w>=670 && !s.tor {
+        if url.starts_with("https://") {
+            symbol(dc,mut f,ft.icon,rect(x-3,35,31,34),if t.reader { "" } else { "" },.Reader,if t.reader { ROSE } else { SNOW })
+        } else { symbol(dc,mut f,ft.icon,rect(x-3,35,31,34),"",.Find) }
+        x+=33
+    }
+    let btn=if w<560 { 26 } else { 32 }
+    let sw=if w>=740 { 82 } else { btn }
+    let right=w-10-btn*3-sw
+    toolbar_button(dc,mut f,ft,rect(right,38,btn,28),SAVED,s.panel,"")
+    toolbar_button(dc,mut f,ft,rect(right+btn,38,btn,28),TRAIL,s.panel,"")
+    let safe=rect(right+btn*2+1,39,sw,26)
+    let active=t.filtering && s.rules!=0
+    box(dc,safe,if hot(f) || s.panel==SAFETY { if s.tor { 0x37224d } else { 0x471e2b } } else { 0x24242b },9)
+    label(dc,rect(safe.x,39,btn,26),"",ft.icon,if active { accent(s) } else { MUTED },true)
+    if sw>btn { label(dc,rect(safe.x+26,39,52,26),if !active { "Pausa" } else if t.web_ready { "${t.blocked}" } else { "Escudo" },ft.medium,SNOW,true) }
+    hit(mut f,safe,.Panel(SAFETY))
+    toolbar_button(dc,mut f,ft,rect(w-btn-5,38,btn,28),TIPS,s.panel,"")
+    let extra=if !s.tor && w>=620 { btn } else { 0 }
+    if extra>0 {
+        let spot=rect(right-extra,38,btn,28)
+        if hot(f) || s.panel==EXTENSIONS { box(dc,spot,0x302a35,8) }
+        label(dc,spot,"",ft.icon,if t.extended || (home && s.addons.active) { ROSE } else { SNOW },true)
+        hit(mut f,spot,.Panel(EXTENSIONS))
+    }
+    let bar=rect(x,37,right-x-extra-6,30)
+    let editing=s.editing && !s.center_mode
+    let shade=if editing { if s.tor { 0x9c72e3 } else { 0xad4358 } } else if hot(f) { 0x50505f } else { 0x35353e }
+    box(dc,bar,BAR,10,shade)
+    let room=bar.r-x
+    let margin:i32=if room>=205 { 32 } else { 10 }
+    if margin>10 {
+        label(dc,rect(x+3,37,26,30),if home { "" } else if s.tor { "" } else { "" },ft.icon,if s.tor { VIOLET } else { MUTED },true)
+    }
+    let tail=bar.r-5
+    if !home && room>=235 && url.starts_with("https://") {
+        tail-=26
+        symbol(dc,mut f,ft.icon,rect(tail,37,26,30),if s.marks.contains(url) { "" } else { "" },.Star,if s.marks.contains(url) { 0xffd38a } else { MUTED })
+    }
+    if !home && room>=300 && (url.starts_with("https://") || url.starts_with("http://")) {
+        tail-=26
+        symbol(dc,mut f,ft.icon,rect(tail,37,26,30),"",.CopyAddress,MUTED)
+    }
+    if home && room>=390 && !editing {
+        box(dc,rect(tail-49,42,46,20),0x303039,5,0x42424a)
+        label(dc,rect(tail-49,42,46,20),"Ctrl L",ft.small,MUTED,true)
+        tail-=51
+    }
+    f.address=rect(x+margin,44,tail-x-margin-5,18)
+    if !editing {
+        let shown=if home { if !s.center_mode && s.typed!="" { s.typed.clone() } else { "Buscar o pegar una URL" } } else { compact_url(url) }
+        label(dc,rect(x+margin,37,tail-x-margin-5,30),shown,ft.text,if home { MUTED } else { SNOW })
+    }
+    hit(mut f,bar,.Focus)
+    toolbar_ripple(dc,s)
+    if working(t) { beam(dc,w,accent(s),if s.motion { s.fx.time } else { 680 }) }
+}
+fn paint(dc: u64,ft: Fonts,w: i32,h: i32,s: Session,loading: bool) -> Frame needs { Win,std.Unsafe } {
+    let t = s.tabs[s.active]
+    let home = current(t) == HOME
+    let f = Frame { address: rect(0,0,0,0), hot_id:s.hot,hover:s.fx.hover }
+    Win.mode(dc,1)
+    if loading || (!t.web_ready && (!home || s.background==0)) { box(dc,rect(0,0,w,h),NIGHT) }
+    let view = w-side_width(w,s.panel)
+    if view > 0 {
+        if loading { loading_art(dc,ft,s,view,h) }
+        else if home { landing(dc,mut f,ft,view,h,s) }
+        else if !t.web_ready { document(dc,mut f,ft,view,h,t,s.search) }
+    }
+    if entry_offset(s)>0 { box(dc,rect(0,HEADER,w,entry_offset(s)+1),NIGHT) }
+    if s.search.open { find_bar(dc,mut f,ft,s.search,w) }
+    if s.closing_panel!=0 {
+        let inactive=Frame { address:rect(0,0,0,0) }
+        sidebar(dc,mut inactive,ft,s,w,h)
+    } else if s.panel!=0 { sidebar(dc,mut f,ft,s,w,h) }
+    f.toolbar_at=f.hits.len().to_i32()
+    chrome(dc,mut f,ft,s,w,home)
+    f
+}
+fn hint(act: Action) -> str {
+    match act {
+        .Window(code) => if code==0xf020 { "Minimizar" } else if code==0xf060 { "Cerrar ventana" } else if code==0xf120 { "Restaurar" } else { "Maximizar" }
+        .Tor => "Modo Tor    /    Red privada y sitios .onion"
+        .Shield => "Alternar el filtro de anuncios de esta pestaña y recargar"
+        .Reader => "Alternar entre web interactiva y lectura de texto"
+        .Go(url) => {
+            if url == GUIDE { return "Privacidad y atajos" }
+            if url == HOME { return "Inicio   ·   Alt + Inicio" }
+            if url == BOOKS { return "Favoritos de sesión" }
+            url.clone()
+        }
+        .Panel(id) => if id==0 { "Cerrar panel   ·   Esc" } else { panel_name(id) }
+        .Remove(_) => "Quitar de favoritos"
+        .Jump(_) => "Ir a esta página del historial"
+        .Find => "Buscar en la página   ·   Ctrl + F"
+        .Match(back) => if back { "Resultado anterior" } else { "Resultado siguiente   ·   Enter" }
+        .Top => "Volver al principio"
+        .AddonAction(_,_) => "Administrar extensiones"
+        .Shelf(_) => "Cambiar sección de inicio"
+        .Style => "Alternar fondo y movimiento"
+        .Scroll(_) => "Desplazar la página"
+        .Zoom(delta) => if delta==0 { "Restablecer tamaño   ·   Ctrl + 0" } else if delta>0 { "Aumentar texto" } else { "Reducir texto" }
+        .Back => "Atrás   ·   Alt + ←"
+        .Forward => "Adelante   ·   Alt + →"
+        .New => "Nueva pestaña   ·   Ctrl + T   ·   Máximo 8"
+        .Close(_) => "Cerrar pestaña   ·   Ctrl + W"
+        .Stop => "Detener la carga"
+        .Refresh => "Recargar   ·   F5"
+        .Star => "Agregar o quitar favorito   ·   Ctrl + D"
+        .Submit => "Abrir   ·   Enter"
+        .CopyAddress => "Copiar dirección completa"
+        .Center => "Escribir una búsqueda"
+        .Focus => "Escribir dirección   ·   Ctrl + L"
+        .TabAt(_) => "Cambiar de pestaña   ·   Ctrl + Tab"
+    }
+}

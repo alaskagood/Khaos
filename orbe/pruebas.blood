@@ -1,0 +1,44 @@
+namespace orbe
+
+test "bloqueo de direcciones reservadas y onion codificado" {
+    for s in ["abc%2Eonion","abc。onion","abc.ＯＮＩＯＮ","https://x.o%6eion","https://a.local","https://[::1]/","https://a.localhost/","cuenta@ejemplo.com"] {
+        assert destination(s) == ""
+    }
+}
+
+test "una redirección de búsqueda también respeta la política" {
+    let base = "https://lite.duckduckgo.com/lite/"
+    assert follow(base,"//duckduckgo.com/l/?uddg=http%3A%2F%2Fexample.org") == ""
+    assert follow(base,"//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2F%3Ffbclid%3D123") == "https://example.org/"
+    assert follow(base,"//a.onion") == ""
+    assert follow(base,"orbe:inicio") == ""
+}
+
+test "el lector conserva el título y los enlaces de un párrafo" {
+    let page = parse_html("https://example.org/","<title>Noticias</title><nav>Menú</nav><main><h1>Portada</h1><p>Lee <a href='/nota'>esta nota</a> aquí.</p></main>")
+    assert page.title == "Noticias"
+    assert page.blocks.len() == 4
+    assert !page.blocks[1].inline_text
+    assert page.blocks[2].inline_text
+    assert page.blocks[3].inline_text
+    assert page.blocks[2].href == "https://example.org/nota"
+}
+
+test "tope de pestañas e historial y favoritos reversibles" {
+    let s = Session {}
+    for i in 0..12u64 { add_tab(mut s) }
+    assert s.tabs.len() == 8
+    for i in 0..120u64 { visit(mut s.tabs[7],"https://example.org/$i") }
+    assert s.tabs[7].history.len() == 100
+    assert current(s.tabs[7]) == "https://example.org/119"
+    favorite(mut s)
+    favorite(mut s)
+    assert s.marks.is_empty()
+}
+
+test "límite de bloques en documentos repetitivos" {
+    let input = ""
+    for i in 0..1850u64 { input.push("<p>Texto</p>") }
+    let page = parse_html("https://example.org/",input)
+    assert page.blocks.len() == 1800
+}

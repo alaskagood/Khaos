@@ -1,0 +1,9 @@
+Package {
+    name: "orbe"
+    version: "0.11.0"
+    entry: "orbe.main"
+    ffi: Ffi {
+        symbols: ["@indirect","orbe_*","Co*","LoadLibraryExW","FindResourceW","LoadResource","LockResource","SizeofResource","SHCreateMemStream","RegisterClassW","MonitorFromWindow","Gdip*","LPtoDP","LoadImageW","lstrcpynW","DefWindowProcW","PostQuitMessage","SystemParametersInfoW","KillTimer","IsIconic","IsZoomed","FindWindowW","CloseHandle","WaitForSingleObject","ShowWindow","ReleaseCapture","PostMessageW", "WinHttp*", "Get*","AddFontMemResourceEx", "Set*", "Create*", "Delete*", "SelectObject", "ShowWindow", "UpdateWindow", "TranslateMessage", "DispatchMessageW", "IsWindow", "MoveWindow", "ValidateRect", "SendMessageW", "ReleaseDC", "BitBlt", "RoundRect", "Ellipse", "MoveToEx", "LineTo", "DrawTextW", "DestroyWindow", "LoadCursorW","LoadIconW","LoadBitmapW","StretchBlt","SaveDC","ScreenToClient","RestoreDC","IntersectClipRect", "InvalidateRect", "DwmSetWindowAttribute", "FillRect", "MessageBoxW"]
+        windows: Link { libs: ["winhttp","user32","gdi32","gdiplus","shlwapi","dwmapi","ole32"], ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] }
+    }
+}
