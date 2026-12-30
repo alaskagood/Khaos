@@ -6,13 +6,15 @@
 
 **Un navegador para Windows creado con el nuevo lenguaje [Blood](https://github.com/anomalyco/blood)**
 
-[Descargar instalador · 6,50 MB](https://github.com/alaskagood/Khaos/releases/latest/download/Khaos-Setup-x64.exe)　·　[ZIP portátil · 7,98 MB](https://github.com/alaskagood/Khaos/releases/latest/download/Khaos-portatil.zip)　·　[Ver demo · 22 s](https://github.com/alaskagood/Khaos/releases/latest/download/Khaos-demo.mp4)
+[Descargar instalador · 6,50 MB](https://github.com/alaskagood/Khaos/releases/latest/download/Khaos-Setup-x64.exe)　·　[ZIP portátil · 7,98 MB](https://github.com/alaskagood/Khaos/releases/latest/download/Khaos-portatil.zip)　·　[Ver demo · 22 s](#demo)
 
 Windows x64　/　Gratis　/　Versión experimental 0.11
 
-[![Khaos en Windows, captura de la portada](Portada.png)](https://github.com/alaskagood/Khaos/releases/latest/download/Khaos-demo.mp4)
-
 </div>
+
+## Demo
+
+https://github.com/user-attachments/assets/14ff5fae-69e7-4733-9d3c-df215398fb42
 
 Khaos combina un filtro local de anuncios y rastreadores con una ventana opcional que enruta la navegación por Tor. La interfaz se dibuja en Windows con código escrito en **Blood 0.0.26**. El navegador usa WebView2 para mostrar sitios interactivos y video e incluye el cliente Tor.
 
@@ -22,7 +24,7 @@ Khaos combina un filtro local de anuncios y rastreadores con una ventana opciona
 2. Escribe en el buscador central o pulsa **Ctrl + L** para pegar una dirección. El escudo muestra solicitudes de red bloqueadas por pestaña. Las reglas pueden afectar algunos sitios y no eliminan todos los anuncios.
 3. Para usar Tor, pulsa **Ventana Tor**. Espera a que indique **Tor verificado**. Las extensiones locales solo se pueden activar en el perfil opcional de la ventana principal, que conserva datos entre sesiones.
 
-[Guía de uso](GUIA.md) · [Pantalla Tor](Tor.png) · [Panel de privacidad](Escudo.png) · [Compilar e instalar](docs/Compilar.md)
+[Guía de uso](GUIA.md) · [Portada](Portada.png) · [Pantalla Tor](Tor.png) · [Panel de privacidad](Escudo.png) · [Compilar e instalar](docs/Compilar.md)
 
 ## Por qué Blood
 
