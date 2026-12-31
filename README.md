@@ -12,7 +12,7 @@
 
 ## Demo
 
-![Khaos searches for the Orion Nebula, opens Wikipedia, shows its privacy controls and switches tabs](docs/Khaos.webp)
+https://github.com/user-attachments/assets/19f8b51f-d428-49e7-9d51-64a7bce4dbab
 
 *17 seconds of Khaos on Windows. Recorded in a diagnostic build with scripted navigation. Camera movements and cuts were added in Blender. Network waits have been shortened.*
 
