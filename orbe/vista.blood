@@ -9,7 +9,7 @@ const MUTED: u32 = 0xacacb8
 const SNOW: u32 = 0xf5f7fe
 const ROSE: u32 = 0xff6578
 
-enum Action { AddonAction(u64,u64), Shelf(u8), Window(u64), Tor, Reader, Shield, Go(str), TabAt(u64), Close(u64), New, Back, Forward, Refresh, Stop, Star, Submit, Focus, Center, CopyAddress, Panel(u8), Jump(u64), Remove(u64), Zoom(i32), Style, Top, Scroll(i32), Find, Match(bool) }
+enum Action { JumpHeading(i32), AddonAction(u64,u64), Shelf(u8), Window(u64), Tor, Reader, Shield, Go(str), TabAt(u64), Close(u64), New, Back, Forward, Refresh, Stop, Star, Submit, Focus, Center, CopyAddress, Panel(u8), Jump(u64), Remove(u64), Zoom(i32), Style, Top, Scroll(i32), Find, Match(bool) }
 struct Hit { area: Rect, action: Action }
 struct Frame {
     damage: Rect = Rect { x:0,y:0,r:0,b:0 }
@@ -26,7 +26,7 @@ struct Frame {
 struct Fonts {
     clock: u64, brands: Marks,
     close_icon: u64, mark: u64,
-    body_text: u64, subhead: u64, medium: u64, section: u64, large_icon: u64, size: i32, small: u64, body: u64, bold: u64, heading: u64, logo: u64, icon: u64, text: u64
+    strong: u64, body_text: u64, subhead: u64, medium: u64, section: u64, large_icon: u64, size: i32, small: u64, body: u64, bold: u64, heading: u64, logo: u64, icon: u64, text: u64
 }
 // Los recursos identifican el modo de la ventana, incluso durante la conexión.
 fn window_mark(tor: bool) -> u64 { if tor { 5 } else { 1 } }
@@ -38,7 +38,7 @@ test "cada modo usa sus propios iconos de ventana y portada" {
 }
 
 fn fonts(tor: bool) -> Fonts needs { Com,Win,std.Unsafe } {
-    Fonts { clock:font(28,700,"Chakra Petch"),brands:load_marks(),close_icon:font(11,400,"Segoe Fluent Icons"),mark:load_emblem(tor),body_text:font(19,400),subhead:font(21,600),medium:font(12,600),section:font(19,650),large_icon:font(26,400,"Segoe Fluent Icons"),size:100,small:font(12,400),body:font(14,400),bold:font(14,600),heading:font(30,650),
+    Fonts { clock:font(28,700,"Chakra Petch"),brands:load_marks(),close_icon:font(11,400,"Segoe Fluent Icons"),mark:load_emblem(tor),strong:font(19,700),body_text:font(19,400),subhead:font(21,600),medium:font(12,600),section:font(19,650),large_icon:font(26,400,"Segoe Fluent Icons"),size:100,small:font(12,400),body:font(14,400),bold:font(14,600),heading:font(30,650),
         logo:font(53,700,"Chakra Petch"),icon:font(15,400,"Segoe Fluent Icons"),text:font(13,500) }
 }
 fn hit(mut f: Frame, area: Rect, move act: Action) {
@@ -98,7 +98,7 @@ fn tab_strip(dc: u64,mut f: Frame,ft: Fonts,s: Session,w: i32) needs { Win,std.U
         } else { box(dc,rect(x+tw-2,10,1,13),0x25252d) }
         if tw>=84 {
             let color=if s.tabs[i].busy || s.tabs[i].request!=0 { 0xffc195 } else if active { accent(s) } else { 0x777783 }
-            let image=tab_image(s.tabs[i].engine)
+            let image=page_icon(ft,s.tabs[i])
             if working(s.tabs[i]) { spinner(dc,x+15,16+lift/2,accent(s),s.fx.time) }
             else if image!=0 { site_icon(dc,image,x+8,9+lift/2,15) }
             else if current(s.tabs[i])==HOME { label(dc,rect(x+4,3+lift,22,27-lift),"",ft.icon,color,true) }
@@ -117,7 +117,10 @@ fn tab_strip(dc: u64,mut f: Frame,ft: Fonts,s: Session,w: i32) needs { Win,std.U
     if s.tabs.len()<8 { symbol(dc,mut f,ft.icon,rect(end+2,2,28,29),"",.New) }
     let right=w-window_button_width(w)*3
     let tor=rect(if widebar { right-143 } else { right-38 },4,if widebar { 134 } else { 33 },25)
-    tor_switch(dc,mut f,ft,s,tor,widebar)
+    if BLOOD_ONLY {
+        label(dc,tor,if widebar { "Blood   /   HTTPS" } else { "B" },ft.medium,ROSE,true)
+        hit(mut f,tor,.Go(GUIDE))
+    } else { tor_switch(dc,mut f,ft,s,tor,widebar) }
     let symbols:[str;3]=["",if s.maximized { "" } else { "" },""]
     let bw=window_button_width(w)
     for i in 0..3i32 {
@@ -147,7 +150,7 @@ fn chrome(dc: u64,mut f: Frame,ft: Fonts,s: Session,w: i32,home: bool) needs { W
     else if !home { symbol(dc,mut f,ft.icon,reload,"",.Refresh) } else { label(dc,reload,"",ft.icon,0x62626b,true) }
     symbol(dc,mut f,ft.icon,rect(5+3*nav,35,nav,34),"",.Go(HOME),if home { accent(s) } else { SNOW })
     let x=nav*4+11
-    if !home && w>=670 && !s.tor {
+    if !BLOOD_ONLY && !home && w>=670 && !s.tor {
         if url.starts_with("https://") {
             symbol(dc,mut f,ft.icon,rect(x-3,35,31,34),if t.reader { "" } else { "" },.Reader,if t.reader { ROSE } else { SNOW })
         } else { symbol(dc,mut f,ft.icon,rect(x-3,35,31,34),"",.Find) }
@@ -162,10 +165,10 @@ fn chrome(dc: u64,mut f: Frame,ft: Fonts,s: Session,w: i32,home: bool) needs { W
     let active=t.filtering && s.rules!=0
     box(dc,safe,if hot(f) || s.panel==SAFETY { if s.tor { 0x37224d } else { 0x471e2b } } else { 0x24242b },9)
     label(dc,rect(safe.x,39,btn,26),"",ft.icon,if active { accent(s) } else { MUTED },true)
-    if sw>btn { label(dc,rect(safe.x+26,39,52,26),if !active { "Pausa" } else if t.web_ready { "${t.blocked}" } else { "Escudo" },ft.medium,SNOW,true) }
+    if sw>btn { label(dc,rect(safe.x+26,39,52,26),if BLOOD_ONLY { "Directa" } else if !s.rules_loaded { "Escudo" } else if !active { "Pausa" } else if t.web_ready { "${t.blocked}" } else { "Escudo" },ft.medium,SNOW,true) }
     hit(mut f,safe,.Panel(SAFETY))
     toolbar_button(dc,mut f,ft,rect(w-btn-5,38,btn,28),TIPS,s.panel,"")
-    let extra=if !s.tor && w>=620 { btn } else { 0 }
+    let extra=if !BLOOD_ONLY && !s.tor && w>=620 { btn } else { 0 }
     if extra>0 {
         let spot=rect(right-extra,38,btn,28)
         if hot(f) || s.panel==EXTENSIONS { box(dc,spot,0x302a35,8) }
@@ -212,7 +215,7 @@ fn paint(dc: u64,ft: Fonts,w: i32,h: i32,s: Session,loading: bool) -> Frame need
     if loading || (!t.web_ready && (!home || s.background==0)) { box(dc,rect(0,0,w,h),NIGHT) }
     let view = w-side_width(w,s.panel)
     if view > 0 {
-        if loading { loading_art(dc,ft,s,view,h) }
+        if loading { loading_origin(dc,ft,s,view) }
         else if home { landing(dc,mut f,ft,view,h,s) }
         else if !t.web_ready { document(dc,mut f,ft,view,h,t,s.search) }
     }
@@ -247,6 +250,7 @@ fn hint(act: Action) -> str {
         .AddonAction(_,_) => "Administrar extensiones"
         .Shelf(_) => "Cambiar sección de inicio"
         .Style => "Alternar fondo y movimiento"
+        .JumpHeading(_) => "Ir a la sección"
         .Scroll(_) => "Desplazar la página"
         .Zoom(delta) => if delta==0 { "Restablecer tamaño   ·   Ctrl + 0" } else if delta>0 { "Aumentar texto" } else { "Reducir texto" }
         .Back => "Atrás   ·   Alt + ←"

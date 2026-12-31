@@ -5,10 +5,13 @@ struct Layout {
     width: i32 = 0
     height: i32 = 0
     runs: Vec<Run> = []
+    headings: Vec<u64> = []
     shortened: bool = false
 }
 
-fn typeface(ft: Fonts,level: u8) -> u64 {
+fn typeface(ft: Fonts,b: Block) -> u64 {
+    let level=b.level
+    if level==0 && b.style.weight==2 { return ft.strong }
     if level == 1 { ft.heading } else if level == 2 { ft.subhead } else { ft.body_text }
 }
 fn line_height(level: u8,zoom: i32) -> i32 { (if level == 1 { 44 } else { 29 })*zoom/100 }
@@ -25,7 +28,7 @@ fn punctuation(s: str) -> bool {
 
 // Se mide una vez por ancho de página. Los enlaces tienen áreas activas por línea.
 fn layout(dc: u64,ft: Fonts,width: i32,page: Page) -> Layout needs { Win } {
-    let out = Layout { width: width }
+    let out = Layout { width: width,shortened:page.truncated }
     let x: i32 = 0
     let y: i32 = if title_needed(page) { 65*ft.size/100 } else { 0 }
     let line: i32 = 0
@@ -33,7 +36,8 @@ fn layout(dc: u64,ft: Fonts,width: i32,page: Page) -> Layout needs { Win } {
     for i in 0..page.blocks.len() {
         let b = page.blocks[i]
         if i > 0 && !b.inline_text { y += line+12; x = 0; line = 0 }
-        let old = Win.select(dc,typeface(ft,b.level))
+        if b.level>0 && out.headings.len()<128 { out.headings.push(out.runs.len()) }
+        let old = Win.select(dc,typeface(ft,b))
         let dy = line_height(b.level,ft.size)
         let space = measure(dc," ")
         let group = ""
@@ -59,32 +63,50 @@ fn layout(dc: u64,ft: Fonts,width: i32,page: Page) -> Layout needs { Win } {
             x += len
             line = std.num.max(line,dy)
         }
-        if group != "" { out.runs.push(Run { x:start,y:y,w:std.num.min(width,x-start),index:i,text:group.clone() }) }
+        if group != "" {
+            x=start+measure(dc,group)
+            out.runs.push(Run { x:start,y:y,w:std.num.min(width-start,x-start),index:i,text:group.clone() })
+        }
         Win.select(dc,old)
-        if out.shortened { break }
+        if words>45000 || out.runs.len()>12000 { break }
+    }
+    let first:u64=0
+    while first<out.runs.len() {
+        let last=first
+        while last+1<out.runs.len() && out.runs[last+1].y==out.runs[first].y { last+=1 }
+        let align=page.blocks[out.runs[first].index].style.align
+        if align>1 {
+            let pad=std.num.max(0,width-out.runs[last].x-out.runs[last].w)
+            for j in first..last+1 { out.runs[j].x+=if align==2 { pad/2 } else { pad } }
+        }
+        first=last+1
     }
     out.height = y + line
     out
 }
 fn document(dc: u64,mut f: Frame,fonts: Fonts,w: i32,h: i32,t: Tab,search: Lookup) needs { Win } {
     let width = t.layout.width
-    let left = (w-width)/2
+    let rail=w>=1110 && t.reader && t.layout.headings.len()>1
+    let left = (w-width)/2+(if rail { 106 } else { 0 })
     let header: i32 = HEADER+(if search.open { 54 } else { 0 })
     let top = header+33-t.scroll
+    if rail { reading_index(dc,mut f,fonts,t,header,left,h) }
     if title_needed(t.page) {
         label(dc,rect(left,top,width,54*fonts.size/100),t.page.title,fonts.heading,SNOW)
     }
-    for row in t.layout.runs {
+    let start=first_visible(t.layout.runs,header-top-72)
+    for j in start..t.layout.runs.len() {
+        let row=t.layout.runs[j]
         let y = top+row.y
         if y > h { break }
         if y+72 < header { continue }
         let b = t.page.blocks[row.index]
         let marked = search.open && search.matches.len()>0 && search.matches[search.index]==row.index
-        let color = if marked { 0x121c31 } else if b.href != "" { ROSE } else if b.level > 0 { SNOW } else { 0xdcdcde }
+        let color = if marked { 0x121c31 } else if b.href != "" { ROSE } else if b.style.color!=0 { readable_ink(b.style.color) } else if b.level > 0 { SNOW } else { 0xdcdcde }
         let area = rect(left+row.x,y,row.w+3,line_height(b.level,fonts.size))
         if marked { box(dc,area,0xffd78a,5) }
         if b.href != "" && hot(f) && area.b>header { box(dc,rect(area.x,area.b-2,row.w,2),ROSE) }
-        label(dc,area,row.text,typeface(fonts,b.level),color)
+        label(dc,area,row.text,typeface(fonts,b),color)
         if b.href != "" && area.b > header {
             area.y = std.num.max(area.y,header)
             area.b = std.num.min(area.b,h)
@@ -101,5 +123,58 @@ fn document(dc: u64,mut f: Frame,fonts: Fonts,w: i32,h: i32,t: Tab,search: Looku
         box(dc,rect(w-10,header+2+offset,6,size),if hot(f) { ROSE } else { 0x777780 },3)
         hit(mut f,rect(w-17,header+1,17,h-header-2),.Scroll(f.limit))
         box(dc,rect(0,header,(w.to_i64()*t.scroll.to_i64()/f.limit.to_i64()).to_i32(),3),ROSE)
+    }
+}
+
+fn first_visible(rows: Vec<Run>,y: i32) -> u64 {
+    let lo:u64=0
+    let hi=rows.len()
+    while lo<hi {
+        let mid=lo+(hi-lo)/2
+        if rows[mid].y<y { lo=mid+1 } else { hi=mid }
+    }
+    lo
+}
+
+fn readable_ink(value:u32) -> u32 {
+    let ink=value & 0xffffff
+    if (ink>>16)*3+((ink>>8)&255)*6+(ink&255)<1150 { mix_ink(ink,SNOW,640) } else { ink }
+}
+
+test "skip off-screen runs without dropping a line shared by two links" {
+    let rows:Vec<Run>=[]
+    for y in [0i32,30,30,60] { rows.push(Run { x:0,y:y,w:10,index:0,text:"abc" }) }
+    assert first_visible(rows,-1)==0 && first_visible(rows,30)==1
+    assert first_visible(rows,31)==3 && first_visible(rows,61)==4
+    assert readable_ink(0x1000000)!=0 && readable_ink(0x1ffffff)==0xffffff
+}
+
+fn reading_index(dc:u64,mut f:Frame,ft:Fonts,t:Tab,header:i32,left:i32,h:i32) needs { Win } {
+    let x=left-241
+    let y=header+40
+    let url=t.history[t.pos]
+    let icon=local_mark(ft,url)
+    if icon!=0 { site_icon(dc,icon,x,y,20) }
+    else { label(dc,rect(x,y,20,20),"",ft.icon,ROSE,true) }
+    label(dc,rect(x+28,y,167,20),domain(url),ft.bold,SNOW)
+    box(dc,rect(x,y+36,196,1),0x35353e)
+    label(dc,rect(x,y+49,196,25),"En esta página",ft.small,MUTED)
+    let active:u64=0
+    for i in 0..t.layout.headings.len() {
+        let idx=t.layout.headings[i]
+        if idx>=t.layout.runs.len() || t.layout.runs[idx].y>t.scroll+45 { break }
+        active=i
+    }
+    let number=std.num.max(1,(h-y-103)/34).to_u64()
+    let start=if active>=number { active+1-number } else { 0 }
+    for i in start..std.num.min(start+number,t.layout.headings.len()) {
+        let idx=t.layout.headings[i]
+        if idx>=t.layout.runs.len() { break }
+        let line=t.layout.runs[idx]
+        let area=rect(x,y+82+(i-start).to_i32()*34,196,31)
+        if i==active || hot(f) { box(dc,area,if i==active { 0x321921 } else { PANEL },7) }
+        if i==active { box(dc,rect(x,area.y+7,3,17),ROSE,1) }
+        label(dc,rect(x+12,area.y,176,31),line.text,ft.body,if i==active { SNOW } else { MUTED })
+        hit(mut f,area,.JumpHeading(std.num.max(0,line.y-12)))
     }
 }

@@ -39,7 +39,7 @@ fn draw(ui: Shell,fonts: Fonts,mut s: Session) -> Frame needs { Com,std.Unsafe, 
     s.maximized=Win.zoomed(ui.hwnd)!=0
     Win.update_data(ui.hwnd,-21,if s.tabs[s.active].video { 0 } else { s.tabs.len() })
     clock_activity(ui.hwnd,mut s)
-    place_web(s,w)
+    if !BLOOD_ONLY { place_web(s,w) }
     if fullscreen {
         Win.show(ui.edit,0)
         Win.show(ui.local,0)
@@ -49,7 +49,12 @@ fn draw(ui: Shell,fonts: Fonts,mut s: Session) -> Frame needs { Com,std.Unsafe, 
     }
     let screen = Win.dc(ui.hwnd)
     let dc = Win.canvas(screen)
-    if s.bitmap==0 { s.bitmap=canvas_bitmap(screen,s.pw,s.ph) }
+    // A visible WebView owns the page pixels. Keep only the toolbar surface.
+    let tab=s.tabs[s.active]
+    let compact=tab.content && tab.web_ready && !covered(tab) && s.panel==0 && !s.search.open && !tab.video
+    let needed=if compact { std.num.min(s.ph,px(HEADER+30,dpi)) } else { s.ph }
+    if s.bitmap!=0 && s.buffer_rows!=needed { Win.free(s.bitmap); s.bitmap=0 }
+    if s.bitmap==0 { s.bitmap=canvas_bitmap(screen,s.pw,needed); s.buffer_rows=needed }
     let old = Win.select(dc,s.bitmap)
     Win.map_mode(dc,8)
     Win.units(dc,96,96,0)
@@ -65,16 +70,17 @@ fn draw(ui: Shell,fonts: Fonts,mut s: Session) -> Frame needs { Com,std.Unsafe, 
         s.background_w=px(view,dpi)
         s.background_h=std.num.max(1,s.ph-px(HEADER,dpi))
         let surface_height=s.background_h+2*wave_margin(s.background_h,s.tor,s.motion)
-        s.background=canvas_bitmap(screen,s.background_w,surface_height)
+        let scale=if s.motion { 1 } else { 2 }
+        s.background=canvas_bitmap(screen,s.background_w/scale,surface_height/scale)
         if s.background!=0 {
             let buffer=Win.canvas(screen)
             let prior=Win.select(buffer,s.background)
-            wallpaper(buffer,s.background_w,surface_height,s.tor)
+            wallpaper(buffer,std.num.max(1,s.background_w/scale),std.num.max(1,surface_height/scale),s.tor)
             Win.select(buffer,prior)
             let _=Win.free_dc(buffer)
         }
     }
-    let column = std.num.min(std.num.max(300,view-56),830)
+    let column = if view>=1110 && s.tabs[i].reader { std.num.min(790,view-360) } else { std.num.min(std.num.max(300,view-56),830) }
     s.offset = std.num.clamp(s.offset,0,panel_limit(s,h))
     if view>0 && !loading && s.tabs[i].layout.width != column {
         let result = layout(dc,fonts,column,s.tabs[i].page)
@@ -85,9 +91,9 @@ fn draw(ui: Shell,fonts: Fonts,mut s: Session) -> Frame needs { Com,std.Unsafe, 
     if !home || view==0 { s.center_mode=false }
     s.editing=Win.focused()==ui.edit && !s.tabs[i].video
     if !s.editing && home { s.typed=entry(ui) }
-    let animate=home && view>0 && s.motion && !s.simple
+    let animate=home && view>0 && s.motion && !s.simple && s.panel==0 && !s.search.open
     if s.ticking!=animate {
-        if animate { s.ticking=Win.timer(ui.hwnd,34,40,0)!=0 }
+        if animate { s.ticking=Win.timer(ui.hwnd,34,80,0)!=0 }
         else { Win.stop_timer(ui.hwnd,34); s.ticking=false }
     }
     let f = paint(dc,fonts,w,h,s,loading)
@@ -184,7 +190,7 @@ fn key_action(key: u64,active: u64,count: u64) -> Option<Action> needs { Win } {
     .None
 }
 
-fn execute(ui: Shell,jobs: std.sync.Channel<Job>,mut s: Session,move action: Action) needs { Com,std.Unsafe, Win } {
+fn execute(ui: Shell,jobs: std.sync.Channel<Job>,mut s: Session,move action: Action) needs { Com,std.Unsafe,std.sys.Fs, Win } {
     let i = s.active
     s.message = ""
     if s.search.open {
@@ -196,7 +202,7 @@ fn execute(ui: Shell,jobs: std.sync.Channel<Job>,mut s: Session,move action: Act
     match action {
         .Window(command) => { Win.post(ui.hwnd,0x112,command,0); return }
         .Tor => {
-            if s.tor { open_panel(mut s,SAFETY) }
+            if BLOOD_ONLY || s.tor { open_panel(mut s,SAFETY) }
             else { open_tor_window(mut s) }
             return
         }
@@ -207,7 +213,7 @@ fn execute(ui: Shell,jobs: std.sync.Channel<Job>,mut s: Session,move action: Act
             clear_web(mut s.tabs[i])
         }
         .Reader => {
-            if s.tor { return }
+            if BLOOD_ONLY || s.tor { return }
             s.tabs[i].reader = !s.tabs[i].reader
         }
         .Find => {
@@ -236,7 +242,7 @@ fn execute(ui: Shell,jobs: std.sync.Channel<Job>,mut s: Session,move action: Act
             return
         }
         .AddonAction(job,index) => {
-            if !s.tor { manage(ui.hwnd,mut s.addons,job,index,s.rules) }
+            if !BLOOD_ONLY && !s.tor { ensure_filter(mut s); manage(ui.hwnd,mut s.addons,job,index,s.rules) }
             return
         }
         .Shelf(id) => {
@@ -246,8 +252,9 @@ fn execute(ui: Shell,jobs: std.sync.Channel<Job>,mut s: Session,move action: Act
             return
         }
         .Style => { s.simple = !s.simple; return }
-        .Panel(id) => { if s.tor && id==EXTENSIONS { return }; Win.focus(ui.hwnd); open_panel(mut s,id); return }
+        .Panel(id) => { if (BLOOD_ONLY || s.tor) && id==EXTENSIONS { return }; if id==SAFETY { ensure_filter(mut s) }; Win.focus(ui.hwnd); open_panel(mut s,id); return }
         .Top => { s.tabs[i].scroll = 0; return }
+        .JumpHeading(y) => { s.tabs[i].scroll=y; return }
         .Scroll(y) => { s.tabs[i].scroll = y; return }
         .Jump(id) => {
             if id >= s.tabs[i].history.len() { return }
@@ -309,8 +316,9 @@ fn execute(ui: Shell,jobs: std.sync.Channel<Job>,mut s: Session,move action: Act
         .Submit => {
             let raw = entry(ui)
             if raw.trim().is_empty() { s.message = "Escribe una búsqueda o dirección"; focus(ui); return }
-            let next = address(raw,s.tor,s.tabs[i].reader)
+            let next = address(raw,s.tor,BLOOD_ONLY)
             if next=="" { s.message = "Dirección inválida o restringida para este modo."; return }
+            s.tabs[i].reader=BLOOD_ONLY
             visit(mut s.tabs[i],next)
         }
         .Go(url) => {
@@ -319,6 +327,7 @@ fn execute(ui: Shell,jobs: std.sync.Channel<Job>,mut s: Session,move action: Act
                 add_tab(mut s)
                 i = s.active
             }
+            s.tabs[i].reader=BLOOD_ONLY
             visit(mut s.tabs[i],url)
         }
         .Stop => {
@@ -344,7 +353,8 @@ fn execute(ui: Shell,jobs: std.sync.Channel<Job>,mut s: Session,move action: Act
         s.tabs[i].page=if s.tabs[i].waiting { notice("Conectando a Tor","La página se abrirá cuando termine la conexión.") } else { notice("Navegación bloqueada","Revisa la dirección y la conexión Tor. Khaos no intentará una ruta directa.") }
         return
     }
-    if (s.tor && !url.starts_with("orbe:")) || (url.starts_with("https://") && !s.tabs[i].reader) {
+    if !BLOOD_ONLY && web_route(s.tor,s.tabs[i].reader,url) {
+        ensure_filter(mut s)
         let options=active_options(s.addons,s.tor)
         start_page(ui.hwnd,mut s.tabs[i],s.rules,url,s.tor,options)
         return
@@ -370,7 +380,7 @@ fn run(tor: bool,jobs: std.sync.Channel<Job>,results: std.sync.Channel<Reply>) n
     let height = std.num.min(px(820,dpi),Win.size(1)-px(74,dpi))
     let mark_id=window_mark(tor)
     if !register_ui(mark_id) { return }
-    let hwnd = Win.create(0,wide(WINDOW_CLASS),wide(if tor { "Khaos    /    Modo Tor" } else { "Khaos" }),0x02cf0000,
+    let hwnd = Win.create(0,wide(WINDOW_CLASS),wide(if tor { "Khaos    /    Modo Tor" } else if BLOOD_ONLY { "Khaos Blood" } else { "Khaos" }),0x02cf0000,
         (Win.size(0)-width)/2,(Win.size(1)-height)/3,width,height,0,0,0,0)
     if hwnd == 0 { return }
     Win.position(hwnd,0,0,0,0,0,0x37)
@@ -383,7 +393,7 @@ fn run(tor: bool,jobs: std.sync.Channel<Job>,results: std.sync.Channel<Reply>) n
     Win.dark(hwnd,20,mut dark,4)
     let caption=rgb(0x0b0b10)
     Win.dark(hwnd,35,mut caption,4)
-    Win.cue(edit,0x1501,1,wide(if tor { "Buscar o abrir un sitio .onion" } else { "Buscar en DuckDuckGo o escribir una dirección" }))
+    Win.cue(edit,0x1501,1,wide(if tor { "Buscar o abrir un sitio .onion" } else { search_hint() }))
     Win.timer(hwnd,33,300,0)
     let ft = fonts(tor)
     Win.send(edit,48,ft.text,1)
@@ -408,11 +418,12 @@ fn run(tor: bool,jobs: std.sync.Channel<Job>,results: std.sync.Channel<Reply>) n
 fn events(tor: bool,ui: Shell,mut ft: Fonts,jobs: std.sync.Channel<Job>,results: std.sync.Channel<Reply>) needs { Com,std.Unsafe,std.sys.Fs, Win } {
     let hwnd = ui.hwnd
     let edit = ui.edit
-    let s = Session { tor:tor,rules:load_domains() }
+    let s = Session { tor:tor }
+    if tor { ensure_filter(mut s) }
     let effects:i32=1
     Win.animations(0x1042,0,mut effects,0)
-    s.motion=effects!=0
-    if tor { s.circuit=connect_tor() }
+    s.motion=effects!=0 && !low_power()
+    if !BLOOD_ONLY && tor { s.circuit=connect_tor() }
     if s.motion {
         Win.update_data(hwnd,-20,Win.data(hwnd,-20) | 0x80000)
         s.entering=Win.opacity(hwnd,0,30,2)!=0
@@ -473,7 +484,7 @@ fn events(tor: bool,ui: Shell,mut ft: Fonts,jobs: std.sync.Channel<Job>,results:
                 if clear_at==0 { clear_at=Com.ticks()+3500 }
                 if Com.ticks()>=clear_at { s.message=""; clear_at=0; redraw=true }
             } else { clear_at=0 }
-            if tor && !s.circuit.failed {
+            if !BLOOD_ONLY && tor && !s.circuit.failed {
                 let pct=s.circuit.progress.clone()
                 let ready=s.circuit.ready
                 poll_tor(hwnd,mut s.circuit)
@@ -509,7 +520,7 @@ fn events(tor: bool,ui: Shell,mut ft: Fonts,jobs: std.sync.Channel<Job>,results:
             if redraw && r.r>0 && r.b>0 { f=draw(ui,ft,mut s) }
             continue
         }
-        if m == 0x8002 {
+        if !BLOOD_ONLY && m == 0x8002 {
             if !tor { refresh_store(mut s.addons) }
             let mut_action = web_update(ui,mut s)
             if mut_action is .Some(next) { execute(ui,jobs,mut s,next) }
@@ -683,7 +694,9 @@ pub fn main() needs { std.sys.Fs,std.sys.Env } {
         let initialized = Com.init(0,2)>=0
         let jobs = std.sync.Channel.new<Job>(8)
         let results = std.sync.Channel.new<Reply>(8)
-        run(args.contains("--tor"),jobs,results)
+        if BLOOD_ONLY && args.contains("--tor") {
+            let _=Win.alert(0,wide("Esta edición solo admite conexión directa. Tor requiere Khaos completo."),wide("Khaos Blood"),48)
+        } else { run(args.contains("--tor"),jobs,results) }
         std.sync.Channel.release(move jobs)
         std.sync.Channel.release(move results)
         if started { Win.plus_end(graphics) }
@@ -708,10 +721,12 @@ fn on_bar(f: Frame,x: i32,y: i32) -> bool {
 fn resize_text(mut ft: Fonts,zoom: i32) needs { Win } {
     if ft.size == zoom { return }
     Win.free(ft.heading)
+    Win.free(ft.strong)
     Win.free(ft.body_text)
     Win.free(ft.subhead)
     ft.size = zoom
     ft.heading = font(30*zoom/100,650)
+    ft.strong = font(19*zoom/100,700)
     ft.body_text = font(19*zoom/100,400)
     ft.subhead = font(21*zoom/100,600)
 }
@@ -761,7 +776,7 @@ fn update_transition(hwnd: u64,mut s: Session) needs { Com,Win } {
             s.panel_motion=panel && (s.panel!=0 || s.closing_panel!=0)
             s.transition_start=Com.ticks()
             s.transition=0
-            if Win.timer(hwnd,35,16,0)==0 { finish_transition(hwnd,mut s) }
+            if Win.timer(hwnd,35,25,0)==0 { finish_transition(hwnd,mut s) }
         }
     }
     if s.transition>=1000 { return }
@@ -795,7 +810,7 @@ fn hover_draw(ui: Shell,ft: Fonts,s: Session,f: Frame,previous: i32) -> bool nee
     if s.transition!=1000 || s.bitmap==0 || s.tabs[s.active].video || Win.minimized(ui.hwnd)!=0 { return false }
     let header=(previous<0 || previous>=f.toolbar_at) && (s.hot<0 || s.hot>=f.toolbar_at)
     let home=current(s.tabs[s.active])==HOME
-    if !header && (!home || s.panel!=0 || s.search.open) { return false }
+    if !header && (!home || s.panel!=0 || s.search.open || s.simple) { return false }
     let w=logical(s.pw,s.dpi)
     let h=logical(s.ph,s.dpi)
     let area=if header { rect(0,0,w,HEADER) } else { hover_damage(f,previous,s.hot,w,h) }

@@ -12,6 +12,7 @@ struct Msg {
 @repr(C) @derive(Copy)
 struct Size { w: i32 = 0, h: i32 = 0 }
 extern service Win {
+    fn alert(hwnd:u64,@ptr msg:[u16],@ptr caption:[u16],style:u32) -> i32 = "MessageBoxW"
     fn stroke(argb: u32,width: f32,unit: i32,mut pen: u64) -> i32 = "GdipCreatePen1"
     fn drop_stroke(pen: u64) -> i32 = "GdipDeletePen"
     fn sweep(g: u64,pen: u64,x: i32,y: i32,w: i32,h: i32,start: f32,extent: f32) -> i32 = "GdipDrawArcI"
@@ -56,6 +57,8 @@ extern service Win {
     fn ctrl_id(hwnd: u64) -> i32 = "GetDlgCtrlID"
     fn awareness(value: i64) -> i32 = "SetProcessDpiAwarenessContext"
     fn dpi(hwnd: u64) -> i32 = "GetDpiForWindow"
+    fn memory(@ptr mut info:[u64]) -> i32 = "GlobalMemoryStatusEx"
+    fn cores(group:u16) -> u32 = "GetActiveProcessorCount"
     fn system_dpi() -> i32 = "GetDpiForSystem"
     fn map_mode(dc: u64,mode: i32) -> i32 = "SetMapMode"
     fn units(dc: u64,w: i32,h: i32,p: u64) -> i32 = "SetWindowExtEx"

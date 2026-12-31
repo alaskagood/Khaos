@@ -1,0 +1,36 @@
+namespace orbe
+
+// The standalone target overrides this file before compiling the package.
+const BLOOD_ONLY: bool = false
+
+priv fn web_route(tor: bool,reader: bool,url: str) -> bool {
+    !BLOOD_ONLY && ((tor && !url.starts_with("orbe:")) || (url.starts_with("https://") && !reader))
+}
+
+test "standalone builds never delegate a page to WebView2" {
+    assert !web_route(false,true,"https://example.org/")
+    assert !web_route(true,true,HOME)
+    assert web_route(false,false,"https://example.org/")==!BLOOD_ONLY
+    assert web_route(true,false,"http://test.onion/")==!BLOOD_ONLY
+}
+
+fn conserve(ram:u64,cores:u32) -> bool {
+    BLOOD_ONLY || (ram>0 && ram<=4294967296) || (cores>0 && cores<=2)
+}
+
+fn low_power() -> bool needs { Win } {
+    let info=Vec.filled<u64>(8,0)
+    info[0]=64
+    let ram=if Win.memory(mut info)!=0 { info[1] } else { 0 }
+    conserve(ram,Win.cores(65535))
+}
+
+test "low memory or two logical processors select the static theme" {
+    assert conserve(4294967296,8) && conserve(8589934592,2)
+    assert conserve(8589934592,8)==BLOOD_ONLY
+}
+
+fn search_hint() -> str {
+    if BLOOD_ONLY { "Buscar en DuckDuckGo o escribir una dirección" }
+    else { "Buscar en Brave Search o escribir una dirección" }
+}

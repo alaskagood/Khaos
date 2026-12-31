@@ -1,7 +1,7 @@
 namespace orbe
 
 fn clear_web(mut t: Tab) needs { Com,std.Unsafe } {
-    close_engine(t.engine)
+    if !BLOOD_ONLY { close_engine(t.engine) }
     t.engine=0
     t.extended=false
     t.web_ready=false
@@ -59,8 +59,15 @@ fn place_web(s: Session,w: i32) needs { Com,std.Unsafe } {
         }
         if show!=(peek(ctx,VISIBLE)!=0) {
             let flag:u64=if show { 1 } else { 0 }
-            set_value(ctrl,4,flag)
-            put(ctx,VISIBLE,flag)
+            if set_value(ctrl,4,flag) {
+                put(ctx,VISIBLE,flag)
+                let memory=cast_to(peek(ctx,CORE),[0x437f79b06921f954u64,0x687c891158c897a9u64])
+                if memory!=0 {
+                    // ICoreWebView2_19. Request a lower target only while hidden.
+                    set_value(memory,120,if show { 0 } else { 1 })
+                    release(memory)
+                }
+            }
         }
     }
 }

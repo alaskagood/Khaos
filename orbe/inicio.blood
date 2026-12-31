@@ -66,6 +66,9 @@ fn landing(dc: u64,mut f: Frame,ft: Fonts,w: i32,h: i32,s: Session) needs { Win,
         Win.map_mode(dc,1)
         if !s.tor && s.motion {
             wave_frame(dc,buffer,s,f.damage)
+        } else if !s.motion {
+            Win.scale_mode(dc,3)
+            Win.scale(dc,0,px(HEADER,s.dpi),s.background_w,s.background_h,buffer,0,0,s.background_w/2,s.background_h/2,0x00cc0020)
         } else if f.damage.r==0 {
             Win.copy(dc,0,px(HEADER,s.dpi),s.background_w,s.background_h,buffer,0,0,0x00cc0020)
         } else {
@@ -112,11 +115,14 @@ fn landing(dc: u64,mut f: Frame,ft: Fonts,w: i32,h: i32,s: Session) needs { Win,
         box(dc,rect(left-pad,cy-pad,span+2*pad,52+2*pad),((7+j*9+lightness/55).to_u32()<<24)|tint,18+pad)
     }
     box(dc,rect(left,cy,span,52),BAR,18,outline)
-    if f.damage.r==0 || f.damage.y<cy+52 { site_icon(dc,ft.brands.bitmap[6],left+16,cy+14,24) }
+    if f.damage.r==0 || f.damage.y<cy+52 {
+        if s.tor || BLOOD_ONLY { site_icon(dc,ft.brands.bitmap[6],left+16,cy+14,24) }
+        else { label(dc,rect(left+10,cy,35,52),"",ft.icon,SNOW,true) }
+    }
     box(dc,rect(left+52,cy+16,1,20),0x4b4a54)
     f.center=rect(left+66,cy+17,span-124,20)
     if !selected {
-        let text=if s.center_mode && s.typed!="" { s.typed.clone() } else if s.tor { "Buscar o abrir un sitio .onion" } else { "Buscar en DuckDuckGo o escribir una dirección" }
+        let text=if s.center_mode && s.typed!="" { s.typed.clone() } else if s.tor { "Buscar o abrir un sitio .onion" } else { search_hint() }
         label(dc,rect(left+63,cy,span-126,52),text,ft.body,0xd0cfd8,true)
     }
     let a=rect(left+span-45,cy+8,36,36)
@@ -157,9 +163,10 @@ fn landing(dc: u64,mut f: Frame,ft: Fonts,w: i32,h: i32,s: Session) needs { Win,
         symbol(dc,mut f,ft.icon,rect(left+span-51,top+4,35,33),"",.Style,MUTED)
     }
     if shelf==0 {
-        for i in 0..6u64 {
-            let id=if s.tor && i==1 { 7u64 } else { i }
-            let x=mid+(i.to_i32()-3)*cell+cell/2
+        let sites:[u64;3]=[2,6,3]
+        for i in 0..(if BLOOD_ONLY { 3u64 } else { 6u64 }) {
+            let id=if BLOOD_ONLY { sites[i] } else if s.tor && i==1 { 7u64 } else { i }
+            let x=if BLOOD_ONLY { mid+(i.to_i32()-1)*cell } else { mid+(i.to_i32()-3)*cell+cell/2 }
             let over=hot(f)
             let delay=stagger(if s.shelf_motion { 1000-s.transition } else { travel },i.to_i32())
             let hover=if over { s.fx.hover } else { 0 }
@@ -172,7 +179,7 @@ fn landing(dc: u64,mut f: Frame,ft: Fonts,w: i32,h: i32,s: Session) needs { Win,
             }
             let name=SITE_NAMES[id]
             if cell>=72 { label(dc,rect(x-cell/2,dy+side+6,cell,21),name,ft.medium,if over { SNOW } else { 0xdcdce6 },true) }
-            hit(mut f,rect(x-cell/2+2,y-4,cell-4,side+(if cell>=72 { 32 } else { 8 })),.Go(SITE_URLS[id].clone()))
+            hit(mut f,rect(x-cell/2+2,y-4,cell-4,side+(if cell>=72 { 32 } else { 8 })),.Go(if BLOOD_ONLY && id==6 { "https://lite.duckduckgo.com/lite/" } else { SITE_URLS[id].clone() }))
         }
     } else {
         shelf_links(dc,mut f,ft,s,left,y+(if s.shelf_motion { 13*(1000-s.transition)/1000 } else { 0 }),span,shelf)
@@ -200,8 +207,8 @@ fn landing(dc: u64,mut f: Frame,ft: Fonts,w: i32,h: i32,s: Session) needs { Win,
         let shade=if s.tor { 0x231b32 } else { 0x2a171f }
         box(dc,rect(25,badge.y+5,42,42),shade,15,mix_ink(shade,shield,340))
         label(dc,rect(25,badge.y,42,52),"",ft.large_icon,shield,true)
-        label(dc,rect(81,badge.y+3,150,24),if on { "Escudo activo" } else { "Escudo en pausa" },ft.bold,if hot(f) { shield } else { SNOW })
-        label(dc,rect(81,badge.y+26,150,22),if total==1 { "1 solicitud bloqueada" } else { "${total} solicitudes bloqueadas" },ft.small,MUTED)
+        label(dc,rect(81,badge.y+3,150,24),if BLOOD_ONLY { "Motor Blood" } else if !s.rules_loaded { "Privacidad" } else if on { "Escudo activo" } else { "Escudo en pausa" },ft.bold,if hot(f) { shield } else { SNOW })
+        label(dc,rect(81,badge.y+26,150,22),if BLOOD_ONLY { "HTML   ·   Sin scripts" } else if !s.rules_loaded { "Ver protección" } else if total==1 { "1 solicitud bloqueada" } else { "${total} solicitudes bloqueadas" },ft.small,MUTED)
         hit(mut f,badge,.Panel(SAFETY))
     }
     if s.tor && height>=460 {
@@ -256,7 +263,7 @@ fn shelf_links(dc: u64,mut f: Frame,ft: Fonts,s: Session,left: i32,y: i32,span: 
         let more=row==3 && count>4 && saved
         let title=if more { "Ver todos los favoritos" } else if saved { compact_url(s.marks[i]) } else { s.tabs[i].page.title.clone() }
         if hot(f) { box(dc,r,0x303039,9) }
-        let image=if saved { 0 } else { tab_image(s.tabs[i].engine) }
+        let image=if saved { local_mark(ft,s.marks[i]) } else { page_icon(ft,s.tabs[i]) }
         if image!=0 { site_icon(dc,image,x+9,r.y+11,17) }
         else { label(dc,rect(x+2,r.y,31,39),if saved { "" } else { "" },ft.icon,accent(s),true) }
         label(dc,rect(x+36,r.y,width-44,39),title,ft.medium,SNOW)

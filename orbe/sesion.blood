@@ -5,7 +5,7 @@ struct Tab {
     shelf: u8 = 0
     extended: bool = false
     engine: u64 = 0
-    reader: bool = false
+    reader: bool = BLOOD_ONLY
     web_ready: bool = false
     blocked: u64 = 0
     filtering: bool = true
@@ -62,7 +62,9 @@ struct Session {
     background: u64 = 0
     background_w: i32 = 0
     background_h: i32 = 0
+    buffer_rows: i32 = 0
     bitmap: u64 = 0
+    rules_loaded: bool = false
     rules: u64 = 0
     search: Lookup = Lookup {}
     panel: u8 = 0
@@ -106,10 +108,16 @@ fn favorite(mut s: Session) {
 
 fn load_page(url: str, marks: Vec<str>) -> Page {
     if url == HOME { return Page { title: "Nueva pestaña" } }
+    if BLOOD_ONLY && url == GUIDE {
+        let page=notice("Khaos Blood","Conexión directa por HTTPS. Los sitios ven tu IP. Las búsquedas se envían a DuckDuckGo.")
+        page.blocks.push(Block { text:"Motor para páginas estáticas",level:2 })
+        page.blocks.push(Block { text:"Blood procesa HTML y estilos básicos. Sin cookies, scripts, imágenes externas, video, extensiones ni Tor. Para sitios interactivos usa la edición completa." })
+        return page
+    }
     if url == GUIDE {
         let page = notice("Tu privacidad en Khaos","En modo normal los sitios pueden ver tu IP. En modo Tor, Khaos enruta la navegación por su cliente Tor integrado. La huella del dispositivo y tus inicios de sesión pueden identificarte.")
         page.blocks.push(Block { text: "Qué se conecta",level: 2 })
-        page.blocks.push(Block { text: "La vista web usa WebView2 en modo InPrivate con prevención estricta. Ejecuta JavaScript y carga multimedia. La vista de lectura omite scripts y recursos externos. Las búsquedas se envían a DuckDuckGo." })
+        page.blocks.push(Block { text: "La vista web usa WebView2 en modo InPrivate con prevención estricta. Ejecuta JavaScript y carga multimedia. El modo de lectura omite scripts y recursos externos. Las búsquedas usan Brave Search y, en Tor, DuckDuckGo." })
         page.blocks.push(Block { text: "Qué se guarda",level: 2 })
         page.blocks.push(Block { text: "Pestañas, favoritos e historial viven en memoria durante esta sesión. La web usa cookies de sesión. Windows, descargas y servicios externos pueden conservar datos. Tor usa otro perfil y conserva datos técnicos de red. Su protección difiere de Tor Browser." })
         page.blocks.push(Block { text: "Atajos de teclado",level: 2 })

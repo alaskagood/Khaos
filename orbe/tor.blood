@@ -121,9 +121,8 @@ priv fn address(raw: str,tor: bool,reader: bool) -> str {
         if allowed(url,true) { return url }
         return ""
     }
-    let target=destination(input)
-    if !reader && target.starts_with("https://lite.duckduckgo.com/lite/?q=") { return target.replace("https://lite.duckduckgo.com/lite/?q=","https://duckduckgo.com/?q=") }
-    target
+    if reader { return destination(input) }
+    resolve_input(input,if tor { "https://duckduckgo.com/?q=" } else { "https://search.brave.com/search?q=" })
 }
 
 test "puerto efímero solo cuando termina la conexión" {
@@ -201,4 +200,13 @@ test "solo se reintentan errores de transporte, dos veces como máximo" {
     for code in [0i32,1,2,3,4,5,8,14,15,16,17,18] { assert !transient_route_error(code) }
     assert retry_route(3,0) && retry_route(3,1) && !retry_route(3,2)
     for status in [0u64,1,2] { assert !retry_route(status,0) }
+}
+
+test "graphical searches and direct URLs keep separate routes" {
+    assert address("df",false,false)=="https://search.brave.com/search?q=df"
+    assert address("luna & sol",false,false).contains("%26")
+    assert address("df",true,false)=="https://duckduckgo.com/?q=df"
+    assert address("df",false,true)=="https://lite.duckduckgo.com/lite/?q=df"
+    assert address("https://lite.duckduckgo.com/lite/?q=df",false,false)=="https://lite.duckduckgo.com/lite/?q=df"
+    assert address("example.org",false,false)=="https://example.org/"
 }

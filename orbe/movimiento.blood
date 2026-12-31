@@ -58,26 +58,11 @@ fn spinner(dc: u64,x: i32,y: i32,color: u32,time: u64) needs { Win } {
     ring(dc,x,y,6,color,(time%850).to_i32()*360/850,122,2)
 }
 
-fn loading_art(dc: u64,ft: Fonts,s: Session,w: i32,h: i32) needs { Win } {
-    let x=w/2
-    let y=HEADER+(h-HEADER)/2-27
-    let angle=(s.fx.time%1600).to_i32()*360/1600
-    let base=if s.tor { 0x2f1e4e } else { 0x421622 }
-    let color=accent(s)
-    for j in 0..6i32 {
-        let r=64-6*j
-        box(dc,rect(x-r,y-r,r*2,r*2),mix_ink(NIGHT,base,55+j*78),r)
-    }
-    ring(dc,x,y,44,base,0,360)
-    ring(dc,x,y,44,color,angle,96,2)
-    ring(dc,x,y,44,color,angle+162,12,2)
-    ring(dc,x,y,53,mix_ink(base,color,520),-angle-30,76)
-    let d=46+(3.0*std.f64.sin(angle.to_f64()*0.01745329)).to_i32()
-    emblem(dc,ft.mark,x-d/2,y-d/2,d)
+// A single line remains visible during slow connections.
+fn loading_origin(dc: u64,ft: Fonts,s: Session,w: i32) needs { Win } {
     let t=s.tabs[s.active]
-    label(dc,rect(10,y+72,w-20,26),domain(current(t)),ft.bold,SNOW,true)
-    let status=if t.waiting { "Conectando a Tor…" } else if t.engine!=0 && !t.web_ready { "Iniciando la vista web…" } else { "Cargando página…" }
-    label(dc,rect(10,y+98,w-20,20),status,ft.small,MUTED,true)
+    let host=domain(current(t))
+    label(dc,rect(24,HEADER+12,w-48,24),if t.waiting { "Esperando a Tor" } else { host },ft.small,MUTED)
 }
 
 // Haz indeterminado. No asigna porcentajes ficticios a una descarga.
@@ -126,7 +111,7 @@ fn clock_activity(hwnd: u64,mut s: Session) needs { Win,Com } {
     let need=s.fx.ripple_start!=0 || (s.motion && !s.screen.active &&
         (s.fx.hover_start!=0 || working(s.tabs[s.active]) || (s.tor && !s.circuit.ready && !s.circuit.failed)))
     if need==s.fx.ticking { return }
-    if need { s.fx.ticking=Win.timer(hwnd,36,16,0)!=0 }
+    if need { s.fx.ticking=Win.timer(hwnd,36,40,0)!=0 }
     else { Win.stop_timer(hwnd,36); s.fx.ticking=false }
 }
 
@@ -134,8 +119,6 @@ fn clock_activity(hwnd: u64,mut s: Session) needs { Win,Com } {
 fn draw_activity(ui: Shell,ft: Fonts,s: Session,f: Frame) needs { Win,std.Unsafe } {
     if s.bitmap==0 { return }
     let w=logical(s.pw,s.dpi)
-    let h=logical(s.ph,s.dpi)
-    let view=w-side_width(w,s.panel)
     let screen=Win.dc(ui.hwnd)
     let dc=Win.canvas(screen)
     let old=Win.select(dc,s.bitmap)
@@ -145,22 +128,8 @@ fn draw_activity(ui: Shell,ft: Fonts,s: Session,f: Frame) needs { Win,std.Unsafe
     Win.mode(dc,1)
     let part=Frame { address:rect(0,0,0,0),hot_id:s.hot-f.toolbar_at,hover:s.fx.hover }
     chrome(dc,mut part,ft,s,w,current(s.tabs[s.active])==HOME)
-    let load=covered(s.tabs[s.active]) && view>0
-    let top=HEADER+(h-HEADER)/2-27-68
-    if load {
-        let save=Win.save(dc)
-        Win.clip(dc,0,top,view,top+136)
-        box(dc,rect(view/2-68,top,136,136),NIGHT)
-        loading_art(dc,ft,s,view,h)
-        Win.restore(dc,save)
-    }
     Win.map_mode(dc,1)
     Win.copy(screen,0,0,s.pw,px(HEADER,s.dpi),dc,0,0,0x00cc0020)
-    if load {
-        let x=px(std.num.max(0,view/2-68),s.dpi)
-        let y=px(top,s.dpi)
-        Win.copy(screen,x,y,px(view,s.dpi)-2*x,px(136,s.dpi),dc,x,y,0x00cc0020)
-    }
     Win.select(dc,old)
     Win.free_dc(dc)
     let _=Win.release(ui.hwnd,screen)

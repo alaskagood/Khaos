@@ -6,36 +6,52 @@ InstallDir "$LOCALAPPDATA\Programs\Khaos"
 SetCompressor /SOLID lzma
 Icon "..\Orbe-Luna.ico"
 UninstallIcon "..\Orbe-Luna.ico"
-BrandingText "Khaos 0.11   /   Windows x64"
-VIProductVersion "0.11.0.0"
+BrandingText "Khaos 0.12   /   Windows x64"
+VIProductVersion "0.12.0.0"
 VIAddVersionKey "ProductName" "Khaos"
-VIAddVersionKey "FileVersion" "0.11.0"
-VIAddVersionKey "FileDescription" "Khaos para Windows x64"
+VIAddVersionKey "FileVersion" "0.12.0"
+VIAddVersionKey "FileDescription" "Khaos for Windows x64"
 VIAddVersionKey "LegalCopyright" "Khaos"
 !include "MUI2.nsh"
 !include "x64.nsh"
 !define APPKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Khaos"
 !define MUI_ICON "..\Orbe-Luna.ico"
 !define MUI_UNICON "..\Orbe-Luna.ico"
-!define MUI_WELCOMEPAGE_TITLE "Instalar Khaos"
-!define MUI_WELCOMEPAGE_TEXT "Navegador experimental gratuito para Windows x64, creado con Blood.$\r$\n$\r$\nSe instalará para tu cuenta de Windows. Requiere Microsoft Edge WebView2 Runtime.$\r$\n$\r$\nLa ventana Tor no garantiza anonimato. Cierra Khaos antes de actualizar."
+!define MUI_LANGDLL_REGISTRY_ROOT "HKCU"
+!define MUI_LANGDLL_REGISTRY_KEY "${APPKEY}"
+!define MUI_LANGDLL_REGISTRY_VALUENAME "Language"
+!define MUI_LANGDLL_ALWAYSSHOW
+!define MUI_WELCOMEPAGE_TITLE "$(WelcomeTitle)"
+!define MUI_WELCOMEPAGE_TEXT "$(WelcomeBody)"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\Khaos.exe"
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "Spanish"
+!insertmacro MUI_RESERVEFILE_LANGDLL
+LangString WelcomeTitle ${LANG_ENGLISH} "Install Khaos"
+LangString WelcomeTitle ${LANG_SPANISH} "Instalar Khaos"
+LangString WelcomeBody ${LANG_ENGLISH} "Install Khaos for your Windows account. Close Khaos before updating.$\r$\n$\r$\nKhaos uses Brave Search in the regular window and Microsoft WebView2 for interactive sites and video. WebView2 Runtime is required.$\r$\n$\r$\nThe browser interface is in Spanish. Tor does not guarantee anonymity."
+LangString WelcomeBody ${LANG_SPANISH} "Instala Khaos para tu cuenta de Windows. Cierra Khaos antes de actualizar.$\r$\n$\r$\nKhaos usa Brave Search en la ventana normal y Microsoft WebView2 para sitios interactivos y video. Requiere WebView2 Runtime.$\r$\n$\r$\nLa interfaz del navegador está en español. Tor no garantiza el anonimato."
+LangString Need64 ${LANG_ENGLISH} "Khaos requires 64-bit Windows."
+LangString Need64 ${LANG_SPANISH} "Khaos requiere Windows de 64 bits."
+Function un.onInit
+    !insertmacro MUI_UNGETLANGUAGE
+FunctionEnd
 Function .onInit
+    !insertmacro MUI_LANGDLL_DISPLAY
     ${IfNot} ${RunningX64}
-        MessageBox MB_ICONSTOP "Khaos requiere Windows de 64 bits."
+        MessageBox MB_ICONSTOP "$(Need64)"
         Abort
     ${EndIf}
 FunctionEnd
 Section "Khaos"
     SetShellVarContext current
     SetOutPath "$INSTDIR"
-    File /r "..\dist\windows-x64\*.*"
+    File /r "..\dist\windows-x64-012\*.*"
     WriteUninstaller "$INSTDIR\Desinstalar.exe"
     IfFileExists "$SMPROGRAMS\Khaos.lnk" +3
     CreateShortcut "$SMPROGRAMS\Khaos.lnk" "$INSTDIR\Khaos.exe" "" "$INSTDIR\Orbe-Luna.ico" 0
@@ -44,7 +60,7 @@ Section "Khaos"
     CreateShortcut "$DESKTOP\Khaos.lnk" "$INSTDIR\Khaos.exe" "" "$INSTDIR\Orbe-Luna.ico" 0
     WriteRegDWORD HKCU "${APPKEY}" "Desktop" 1
     WriteRegStr HKCU "${APPKEY}" "DisplayName" "Khaos"
-    WriteRegStr HKCU "${APPKEY}" "DisplayVersion" "0.11.0"
+    WriteRegStr HKCU "${APPKEY}" "DisplayVersion" "0.12.0"
     WriteRegStr HKCU "${APPKEY}" "DisplayIcon" "$INSTDIR\Khaos.exe"
     WriteRegStr HKCU "${APPKEY}" "InstallLocation" "$INSTDIR"
     WriteRegStr HKCU "${APPKEY}" "UninstallString" '$\"$INSTDIR\Desinstalar.exe$\"'

@@ -1,0 +1,124 @@
+namespace orbe
+
+// A bounded subset of CSS. A zero value leaves the property unspecified.
+@derive(Copy)
+struct Style {
+    display: u8 = 0
+    weight: u8 = 0
+    color: u32 = 0
+    align: u8 = 0
+}
+struct Rule { selector: str, style: Style }
+struct Element {
+    tag: str = ""
+    link: str = ""
+    level: u8 = 0
+    style: Style = Style {}
+    hidden: bool = false
+    block: bool = false
+}
+
+fn css_rgb(raw: str) -> u32 {
+    if !raw.starts_with("#") || (raw.len()!=4 && raw.len()!=7) { return 0 }
+    let n:u32=0
+    for i in 1..raw.len() {
+        let b=raw.byte(i)
+        if !std.text.is_ascii_digit(b) && (b<97 || b>102) { return 0 }
+        let digit=if b>=97 { b-87 } else { b-48 }
+        n=if raw.len()==4 { n*256+17*digit.to_u32() } else { n*16+digit.to_u32() }
+    }
+    0x1000000 | n
+}
+
+fn declarations(raw: str) -> Style {
+    let style=Style {}
+    if raw.len()>2048 { return style }
+    for part in std.text.ascii_lower_str(raw).split(";") {
+        let fields=part.split(":")
+        if fields.len()!=2 { continue }
+        let value=fields[1].trim()
+        match fields[0].trim() {
+            "display" => {
+                if value=="none" { style.display=1 }
+                if value=="block" { style.display=2 }
+                if value=="inline" { style.display=3 }
+            }
+            "font-weight" => {
+                if value=="bold" || value=="700" || value=="800" || value=="900" { style.weight=2 }
+                if value=="normal" || value=="400" { style.weight=1 }
+            }
+            "text-align" => {
+                if value=="center" { style.align=2 }
+                if value=="right" { style.align=3 }
+                if value=="left" { style.align=1 }
+            }
+            "color" => { let ink=css_rgb(value); if ink!=0 { style.color=ink } }
+            _ => ()
+        }
+    }
+    style
+}
+
+fn cascade(mut target: Style,delta: Style) {
+    if delta.weight!=0 { target.weight=delta.weight }
+    if delta.display!=0 { target.display=delta.display }
+    if delta.align!=0 { target.align=delta.align }
+    if delta.color!=0 { target.color=delta.color }
+}
+
+fn stylesheet(mut rules: Vec<Rule>,raw: str) {
+    let p:u64=0
+    while p<raw.len() && rules.len()<64 {
+        let a=raw.find_from("{",p) ?? raw.len()
+        if a>=raw.len() { break }
+        let b=raw.find_from("}",a+1) ?? raw.len()
+        if b>=raw.len() { break }
+        if a-p<=256 && b-a<=2049 {
+            let css=declarations(raw[a+1..b].clone())
+            for name in raw[p..a].clone().split(",") {
+                let sel=name.trim()
+                if sel.len()>0 && sel.len()<=64 && rules.len()<64 {
+                    rules.push(Rule { selector:sel.clone(),style:css })
+                }
+            }
+        }
+        p=b+1
+    }
+}
+
+fn element_style(parent: Style,tag: str,attrs: str,rules: Vec<Rule>) -> Style {
+    let style=parent
+    style.display=0
+    if tag=="b" || tag=="strong" || tag=="th" { style.weight=2 }
+    if tag=="center" { style.align=2 }
+    if rules.len()>0 {
+        let id="#"
+        id.push(attribute(attrs,"id"))
+        let names=" "
+        names.push(attribute(attrs,"class").replace("\t"," ").replace("\n"," "))
+        names.push(" ")
+        let by_class=Style {}
+        let by_id=Style {}
+        for rule in rules {
+            let sel=rule.selector
+            if sel==tag { cascade(mut style,rule.style) }
+            else if sel.len()>1 && sel==id { cascade(mut by_id,rule.style) }
+            else if sel.len()>1 && sel.starts_with(".") && names.contains(" ${sel[1..]} ") {
+                cascade(mut by_class,rule.style)
+            }
+        }
+        cascade(mut style,by_class)
+        cascade(mut style,by_id)
+    }
+    if attrs.len()>tag.len() { cascade(mut style,declarations(attribute(attrs,"style"))) }
+    style
+}
+
+test "basic CSS cascade and inheritance" {
+    let rules:Vec<Rule>=[]
+    stylesheet(mut rules,"#title { color:#fed } .big, strong {font-weight:bold} p {color:#333;display:block}")
+    let style=element_style(Style {},"p","p id=title class='a big' style='text-align:center'",rules)
+    assert style.weight==2 && style.color==0x1ffeedd && style.align==2 && style.display==2
+    let child=element_style(style,"span","span style='color:#abcdef'",rules)
+    assert child.display==0 && child.color==0x1abcdef && child.weight==2
+}

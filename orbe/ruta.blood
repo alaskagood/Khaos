@@ -31,7 +31,9 @@ fn clean_url(input: str) -> str {
     result
 }
 
-fn destination(raw: str) -> str {
+fn destination(raw: str) -> str { resolve_input(raw,"https://lite.duckduckgo.com/lite/?q=") }
+
+fn resolve_input(raw: str,search: str) -> str {
     let s = raw.trim()
     if s == HOME || s == GUIDE || s == BOOKS { return s.clone() }
     if s.is_empty() || s.len() > 4096 { return "" }
@@ -42,7 +44,7 @@ fn destination(raw: str) -> str {
     let normal = std.text.ascii_lower_str(decoded).replace("。",".").replace("．",".").replace("｡",".")
     if normal.contains(".onion") || s.contains(":") || s.contains("@") || s.contains("\\") { return "" }
     if normal.contains(".") && !s.contains(" ") { return clean_url("https://$s") }
-    let url = "https://lite.duckduckgo.com/lite/?q="
+    let url = search.clone()
     std.url.encode_component(mut url, s)
     clean_url(url)
 }

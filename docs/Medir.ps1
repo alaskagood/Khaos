@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Antes,[Parameter(Mandatory)][string]$Despues,[int]$Pares=7)
+param([Parameter(Mandatory)][string]$Antes,[Parameter(Mandatory)][string]$Despues,[int]$Pares=7,[string]$Base="0.11",[string]$Target="0.12")
 $ErrorActionPreference='Stop'
 function Measure-KhaosHome([string]$File,[string]$Version,[int]$Round) {
     $exe=(Resolve-Path -LiteralPath $File).Path
@@ -32,7 +32,7 @@ function Measure-KhaosHome([string]$File,[string]$Version,[int]$Round) {
 for ($i=0;$i -le $Pares;$i++){
     $order=if($i%2){@(0,1)}else{@(1,0)}
     foreach($j in $order){
-        $sample=Measure-KhaosHome @($Antes,$Despues)[$j] @('0.10','0.11')[$j] $i
+        $sample=Measure-KhaosHome @($Antes,$Despues)[$j] @($Base,$Target)[$j] $i
         if($i -gt 0){$sample}
     }
 }

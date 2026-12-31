@@ -98,3 +98,16 @@ fn load_emblem(tor: bool) -> u64 needs { Win,Com } {
     if raw==0 || Win.rgba(384,384,1536,0x26200a,raw,mut image)!=0 { return 0 }
     image
 }
+
+fn local_mark(ft:Fonts,url:str) -> u64 {
+    if !url.starts_with("https://") { return 0 }
+    let host=domain(url)
+    if host=="wikipedia.org" || host.ends_with(".wikipedia.org") { return ft.brands.bitmap[2] }
+    if host=="github.com" { return ft.brands.bitmap[3] }
+    if host=="duckduckgo.com" || host=="lite.duckduckgo.com" { return ft.brands.bitmap[6] }
+    0
+}
+fn page_icon(ft:Fonts,t:Tab) -> u64 needs { std.Unsafe } {
+    if t.engine!=0 { return tab_image(t.engine) }
+    local_mark(ft,t.history[t.pos])
+}

@@ -209,6 +209,8 @@ fn configure(ctx: u64) -> bool needs { Com,std.Unsafe } {
     let profile = read_object(api,105)
     if profile==0 { return false }
     defer release(profile)
+    // PreferredColorScheme = DARK. Sites still own their styles.
+    if peek(ctx,TOR)==0 { let _=set_value(profile,9,2) }
     let privacy = cast_to(profile,[0x4e055685b188e659u64,0x92190f0e64fcbabdu64])
     if privacy==0 { return false }
     defer release(privacy)
@@ -246,4 +248,11 @@ test "el índice conserva las dos entradas aunque compartan posición inicial" {
     assert domain_slot("host463.invalid",0,"host463.invalid".len())==domain_slot("host849.invalid",0,"host849.invalid".len())
     assert denied(list,"host463.invalid") && denied(list,"www.host849.invalid")
     assert !denied(list,"other.invalid")
+}
+
+// Resolve the local list once, before any web controller can request content.
+fn ensure_filter(mut s:Session) needs { Com,std.sys.Fs } {
+    if BLOOD_ONLY || s.rules_loaded { return }
+    s.rules=load_domains()
+    s.rules_loaded=true
 }

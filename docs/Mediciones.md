@@ -1,23 +1,19 @@
-# Medición de la portada
+# Start page benchmark
 
-Estas pruebas comparan dos versiones de Khaos para Windows x64 con la misma lista de dominios, resolución de 2560 × 1600, escala del 150 % y animaciones habilitadas. La ventana inicial ocupa 1830 × 1230 píxeles. Los valores de la gráfica se calculan sobre los [datos en bruto](mediciones.csv).
+The [raw measurements](samples-012.csv) compare the graphical x64 builds on one Windows desktop at 2560 × 1600, 150% display scaling and an initial 1830 × 1230 window. Both had animations enabled and the same domain list available. Numbers below are medians of seven pairs after one warm-up pair. One MB is 1,000,000 bytes.
 
-| Mediana | 0.10 | 0.11 |
+| Main process | 0.11 | 0.12 |
 |---|---:|---:|
-| Tamaño del ejecutable | 26 845 184 B | 5 151 744 B |
-| Inicio de la ventana | 149 ms | 131 ms |
-| Memoria privada | 51 036 160 B | 37 117 952 B |
-| Memoria residente | 76 754 944 B | 46 141 440 B |
-| CPU acumulada | 688 ms | 656 ms |
+| Executable | 5,151,744 B | 4,708,352 B |
+| Window startup | 111 ms | 100 ms |
+| Private memory | 37,113,856 B | 24,813,568 B |
+| Working set | 46,112,768 B | 38,952,960 B |
+| Cumulative CPU time | 500 ms | 438 ms |
 
-Se descarta una apertura de calentamiento por versión. El [script](Medir.ps1) alterna el orden dentro de cada uno de los siete pares. El tiempo de inicio acaba al detectar la ventana y volver de WaitForInputIdle. Incluye la granularidad del sondeo y no mide el tiempo hasta que una web es interactiva. Tras esperar 1150 ms más se consultan PrivateMemorySize64, WorkingSet64 y TotalProcessorTime del proceso principal. Se cierra solo la ventana de prueba.
+[Medir.ps1](Medir.ps1) alternates the launch order. Startup ends after the main window appears and WaitForInputIdle returns. After another 1,150 ms, the script reads PrivateMemorySize64, WorkingSet64 and TotalProcessorTime. Each chart row is normalized to 0.11. CPU time includes startup, and the two observed ranges overlap. Older 0.10 and 0.11 samples remain in [mediciones.csv](mediciones.csv).
 
-Las barras usan la mediana de cada columna, normalizada al valor de 0.10 en la misma fila. Se usa 1 MB = 1 000 000 bytes. La reducción corresponde a 100 × (1 − nuevo / anterior). La CPU acumulada cubre el inicio y la espera, sin medir consumo sostenido. Sus rangos se solapan, de 625 a 750 ms en 0.10 y de 578 a 766 ms en 0.11. No se midieron pestañas web, procesos secundarios del motor, Tor ni tráfico de red.
-
-## Repetir en Windows
-
-Usa dos carpetas completas con las dos versiones, sin cambiar el modo de energía, el tamaño de la ventana ni la escala durante las pruebas. Evita interactuar con las ventanas de medición.
+The measurements exclude web views, network traffic, Tor and time to first interactive page. Version 0.12 defers domain indexing until the first web view or a protection check. Its start page saves memory partly by moving work to a later step. Low-end hardware and sustained web workloads were not benchmarked.
 
 ```powershell
-./docs/Medir.ps1 -Antes .\anterior\Khaos.exe -Despues .\actual\Khaos.exe -Pares 7 | Export-Csv -NoTypeInformation resultado.csv
+./docs/Medir.ps1 -Antes .\old\Khaos.exe -Despues .\new\Khaos.exe -Pares 7 | Export-Csv -NoTypeInformation samples.csv
 ```

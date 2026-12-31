@@ -44,7 +44,7 @@ fn fetch(address: str) -> Page needs { Net } {
         return notice("Destino bloqueado","Usa un dominio público con HTTPS. El lector de texto usa conexión directa.")
     }
     let url = std.url.parse(address) catch { std.Malformed { .. } => { return failed() } }
-    let session = Net.open(wide("Khaos/0.11"),1,0,0,0)
+    let session = Net.open(wide("Khaos/0.12"),1,0,0,0)
     if session == 0 { return failed() }
     defer Net.close(session)
     if Net.timeouts(session,3500,4500,4500,5500) == 0 { return failed() }
@@ -59,6 +59,9 @@ fn fetch(address: str) -> Page needs { Net } {
     // WINHTTP_OPTION_DISABLE_FEATURE = cookies | redirects | authentication.
     let mask: u32 = 7
     if Net.set_opt(req,63,mut mask,4) == 0 { return failed() }
+    // Negotiate gzip and deflate. The size limit below applies after decoding.
+    let compression:u32=3
+    let _=Net.set_opt(req,118,mut compression,4)
     if Net.send(req,0,0,0,0,0,0) == 0 || Net.receive(req,0) == 0 { return failed() }
     let status = header(req,19)
     if status.starts_with("3") {

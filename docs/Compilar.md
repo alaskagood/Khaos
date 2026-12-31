@@ -1,6 +1,6 @@
-# Compilar Khaos desde el código fuente
+# Build Khaos for Windows x64
 
-Se usa Ubuntu WSL con Blood 0.0.26, Clang, LLD, libc6-dev y gcc-mingw-w64-x86-64-posix. Desde la raíz del repositorio, prepara primero los píxeles del PNG en PowerShell.
+Use Ubuntu in WSL with Blood 0.0.26 on PATH, Clang and LLD 21, libc6-dev, gcc-mingw-w64-x86-64-posix and NSIS 3.10. Run these commands from a fresh checkout. First prepare the source pixels in Windows PowerShell.
 
 ```powershell
 Add-Type -AssemblyName System.Drawing
@@ -18,34 +18,25 @@ $out.Dispose()
 $im.Dispose()
 ```
 
-En Ubuntu WSL, desde la raíz del proyecto, coloca Blood 0.0.26 en el PATH y ejecuta lo siguiente. La compilación utiliza las imágenes JPEG incluidas en el repositorio.
+In WSL, generate the embedded emblems and build the browser. The script works on a temporary package copy, runs the checks, lint and uncached tests, emits Windows LLVM IR and uses link-time optimization. It maps the runtime's fallback symbols and stack probe to the Windows toolchain. The source images and fonts are embedded as resources.
 
 ```bash
-set -eu
-(cd orbe && blood check && blood lint && BLOOD_NO_VERDICT_CACHE=1 blood test)
 blood run marca.blood
-set -eu
-cd orbe
-temp=$(mktemp -d)
-export BLOOD_CPU=generic
-blood build orbe.main --emit-ir --target x86_64-pc-windows-msvc -o "$temp/ir"
-out="$PWD/../Khaos.exe"
-printf '1 ICON "%s/../Orbe.ico"\n2 RCDATA "%s/../Horizonte.jpg"\n3 RCDATA "%s/../Emblema.bgra"\n4 RCDATA "%s/../Umbral.jpg"\n5 ICON "%s/../Orbe-Tor.ico"\n6 RCDATA "%s/../EmblemaTor.bgra"\n10 RCDATA "%s/../marcas/YouTube.png"\n11 RCDATA "%s/../marcas/Google.png"\n12 RCDATA "%s/../marcas/Wikipedia.png"\n13 RCDATA "%s/../marcas/GitHub.png"\n14 RCDATA "%s/../marcas/Reddit.png"\n15 RCDATA "%s/../marcas/Spotify.png"\n16 RCDATA "%s/../marcas/DuckDuckGo.png"\n17 RCDATA "%s/../marcas/Tor.png"\n18 RCDATA "%s/../marcas/Tor-wordmark.png"\n20 RCDATA "%s/../tipografias/ChakraPetch-Bold.ttf"\n21 RCDATA "%s/../tipografias/Lato-Regular.ttf"\n22 RCDATA "%s/../tipografias/Lato-Bold.ttf"\n' "$PWD" "$PWD" "$PWD" "$PWD" "$PWD" "$PWD" "$PWD" "$PWD" "$PWD" "$PWD" "$PWD" "$PWD" "$PWD" "$PWD" "$PWD" "$PWD" "$PWD" "$PWD" | x86_64-w64-mingw32-windres -J rc -O coff -o "$temp/ir/orbe_icon.o"
-cd "$temp/ir"
-ls *.ll | xargs -P8 -n1 clang --target=x86_64-pc-windows-msvc -Wno-override-module -ffp-contract=off -c -O2
-for f in *.o; do x86_64-w64-mingw32-objcopy --remove-section=.drectve --redefine-sym __chkstk=___chkstk_ms --redefine-sym blood_restore_abnormal_exit=__blood_default_blood_restore_abnormal_exit --redefine-sym blood_restore_abnormal_exit_async=__blood_default_blood_restore_abnormal_exit_async "$f"; done; x86_64-w64-mingw32-gcc *.o -o "$out" -Wl,--stack,8388608 -lws2_32 -lbcrypt -lsynchronization -lucrt -luser32 -lgdi32 -lgdiplus -lshlwapi -lwinhttp -ldwmapi -lole32 -mwindows -s
+bash docs/build.sh full
 ```
 
-Para regenerar los dos fondos opcionales, ejecuta `blood run paisaje.blood` antes de compilar. En Windows usa FFmpeg para codificarlos como en la compilación publicada.
+To build the standalone **static document experiment**, use `bash docs/build.sh blood`. It produces Khaos-Blood.exe without initializing WebView2, Tor, the domain list or extension profiles. It supports direct HTTPS only and uses DuckDuckGo Lite. The build substitutes a constant in the temporary package and the linker discards unreachable code. Keep this executable separate from the graphical browser.
+
+## Package
+
+1. In Windows PowerShell run `./instalador/Preparar.ps1`. It creates dist/windows-x64-012, checks file hashes and writes Khaos-portatil.zip. Start with a clean output directory.
+2. In WSL run `makensis instalador/Khaos.nsi` to generate Khaos-Setup-x64.exe. The installer runs per user and leaves the default browser unchanged. Install WebView2 Runtime separately if needed.
+3. Test installation and removal on a separate Windows account. Check the runtime, Tor signature, external licenses and hashes before distribution. The current builds are unsigned.
+
+To regenerate the optional background art, run `blood run paisaje.blood` in WSL and use FFmpeg in PowerShell before compiling.
 
 ```powershell
 foreach($name in 'Horizonte','Umbral'){
     ffmpeg -y -i "$name.bmp" -pix_fmt yuvj444p -q:v 2 -frames:v 1 "$name.jpg"
 }
 ```
-
-## Empaquetado de Windows
-
-1. En PowerShell, desde la raíz, ejecuta `./instalador/Preparar.ps1` en un directorio de compilación limpio. Verifica los archivos y crea `dist/windows-x64` y el ZIP.
-2. En WSL con NSIS 3.10 instalado, ejecuta `makensis instalador/Khaos.nsi`. Genera `Khaos-Setup-x64.exe` para la cuenta actual. El instalador no instala WebView2 ni modifica el navegador predeterminado.
-3. Verifica la instalación y la desinstalación en un perfil de prueba. Verifica la procedencia, las versiones y las licencias de los componentes externos antes de redistribuir. Los ejecutables de Khaos y su instalador se distribuyen sin firma de editor.
